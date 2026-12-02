@@ -167,8 +167,13 @@ def globagrim():
         f" - estimated stability limit for this grid: about {dt_limit:.0f} s",
         sep="",
     )
+    n_out = 1 + nt // nout  # the initial state plus every nout-th step
     print("Number of model time steps: ", nt)
-    print("Output every ", nout, " model time steps")
+    every = "every model time step" if nout == 1 else f"every {nout} model time steps"
+    print(
+        f"Output {every} ({nout * global_const.DT / 60:g} model minutes), "
+        f"{n_out} outputs in total including the initial state"
+    )
 
     def check_stable(n):
         # stop as soon as the state is no longer valid, before that state is
@@ -213,13 +218,14 @@ def globagrim():
         )
 
     def progress(n):
+        # about ten progress lines per run, independent of the output
+        # interval; call after the output of step n has been written
         if (n + 1) % nprint == 0 or n == nt - 1:
             print(
-                "Model time step: ",
-                n,
-                ", Elapsed model time: ",
-                (n + 1) * global_const.DT / 60,
-                " minutes",
+                f"Progress: step {n + 1} of {nt} "
+                f"({(n + 1) * global_const.DT / 60:g} of "
+                f"{nt * global_const.DT / 60:g} model minutes), "
+                f"{global_int.ntout + 1} of {n_out} outputs written"
             )
 
     #
@@ -249,8 +255,7 @@ def globagrim():
     #
     #     init output
     #
-    # the initial state plus every nout-th of the nt time steps
-    output.init_output(n_out=1 + nt // nout)
+    output.init_output(n_out=n_out)
     #
     #     fill output
     #
@@ -271,11 +276,11 @@ def globagrim():
         check_stable(n)
 
         global_int.ti = global_int.ti + global_const.DT
-        progress(n)
 
         if nout == 1:
             global_int.ntout += 1
             output.fill_output()
+        progress(n)
 
         #
         #     time loop
@@ -296,13 +301,13 @@ def globagrim():
             #
             boundary_conditions.boundary_conditions()
             check_stable(n)
-            progress(n)
 
             global_int.ti = global_int.ti + global_const.DT
 
             if (n + 1) % nout == 0:
                 global_int.ntout += 1
                 output.fill_output()
+            progress(n)
     finally:
         # also on errors, so the output written so far is complete and
         # readable
