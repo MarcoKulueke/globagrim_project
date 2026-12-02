@@ -173,3 +173,55 @@ def test_experiment_3_instability_is_not_blamed_on_time_step(tmp_path):
         )
     assert "smaller DT" not in str(err.value)
     model.run(IEXP=1, TF=0.0, OUT=str(tmp_path / "reset.nc"))
+
+
+def _centre_depth(path):
+    # depth of the low at its centre (180 E, 45 N) relative to 1000 hPa
+    import xarray as xr
+
+    with xr.open_dataset(path) as ds:
+        return 1000 - ds["PSG"].sel(lon=180, lat=45, method="nearest").values
+
+
+def test_rotation_holds_part_of_the_low(tmp_path):
+    # experiment 5 is experiment 1 without rotation: the low disappears,
+    # while with rotation part of it stays (geostrophic adjustment)
+    for e in (1, 5):
+        model.run(NJ=72, NK=36, IEXP=e, TF=6, INT=3, DT="auto", OUT=str(tmp_path / f"low{e}.nc"))
+    rotating = _centre_depth(tmp_path / "low1.nc")
+    not_rotating = _centre_depth(tmp_path / "low5.nc")
+    assert rotating[-1] > 0.1 * rotating[0]
+    assert abs(not_rotating[-1]) < 0.05 * not_rotating[0]
+
+
+def test_balanced_flow_stays_nearly_unchanged(tmp_path):
+    import numpy as np
+    import xarray as xr
+
+    out = tmp_path / "balanced.nc"
+    model.run(NJ=72, NK=36, IEXP=6, TF=12, INT=6, DT="auto", OUT=str(out))
+    with xr.open_dataset(out) as ds:
+        change = abs(ds["PSG"] - ds["PSG"].isel(time=0)).max().values
+        # the flow itself is strong: pressure varies by > 100 hPa pole to equator
+        assert float(ds["PSG"].isel(time=0).max() - ds["PSG"].isel(time=0).min()) > 100
+    assert change < 0.5  # hPa
+
+
+def test_pressure_pulse_reaches_the_antipode(tmp_path):
+    import numpy as np
+    import xarray as xr
+
+    out = tmp_path / "pulse.nc"
+    model.run(NJ=72, NK=36, IEXP=4, TF=26, INT=1, DT="auto", OUT=str(out))
+    with xr.open_dataset(out) as ds:
+        # opposite side of the globe from Hunga Tonga (175.4 W, 20.5 S)
+        anti = np.abs(ds["PSG"].sel(lon=4.6, lat=20.5, method="nearest").values - 1000)
+    assert anti[:12].max() < 0.01  # nothing arrives in the first 12 hours
+    assert anti[16:].max() > 0.1  # the wave arrives after about 20 hours
+
+
+def test_unknown_experiment_is_rejected():
+    import pytest
+
+    with pytest.raises(ValueError, match="no experiment IEXP=7"):
+        model.run(IEXP=7)

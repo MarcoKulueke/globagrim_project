@@ -42,7 +42,7 @@ pip install git+https://github.com/MarcoKulueke/globagrim_project.git#egg=globag
 
 New to the model? [tutorial.ipynb](tutorial.ipynb) walks you through running
 it, plotting and analysing the output, choosing the grid and time step, and
-the three experiments. Open it with `uv run --extra dev jupyter lab tutorial.ipynb`
+the six experiments. Open it with `uv run --extra dev jupyter lab tutorial.ipynb`
 (after `uv sync --extra dev`).
 
 ## Example Usage
@@ -76,6 +76,9 @@ writes its output to `OUT` as it integrates - a NetCDF file by default, or a
   - `1` - low pressure system over the Pacific
   - `2` - flow over an isolated mountain in North America
   - `3` - random wind field (meant to become unstable - see below)
+  - `4` - pressure pulse travelling around the globe (like the 2022 Hunga Tonga eruption)
+  - `5` - the low pressure system of experiment 1 on a non-rotating Earth
+  - `6` - balanced westerly flow (experiment 2 without the mountain; ideally nothing changes)
 - `INT` Output interval in hours (`0`, the default, writes every time step; other values are rounded to a whole number of time steps)
 - `OUT` Output path, e.g. `"output.nc"` (NetCDF, the default) or `"output.zarr"` (Zarr)
 

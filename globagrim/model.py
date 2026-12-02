@@ -47,7 +47,10 @@ def run(**kwargs):
         :class:`~globagrim.stability.ModelInstabilityError`.
     :param int IEXP: Experiment number selecting the initial condition -
         ``1`` low pressure system over the Pacific, ``2`` flow over an
-        isolated mountain in North America, ``3`` random wind field.
+        isolated mountain in North America, ``3`` random wind field (becomes
+        unstable on purpose), ``4`` pressure pulse travelling around the
+        globe, ``5`` the low of experiment 1 on a non-rotating Earth, ``6`` balanced
+        westerly flow.
     :param float INT: Output interval in hours; ``0`` (the default) writes
         every time step. Intervals that are not a whole number of time steps
         are rounded to the nearest one.
@@ -57,7 +60,13 @@ def run(**kwargs):
     """
     _check_parameters(kwargs, RUN_PARAMETERS, "run")
 
-    global_const.IEXP = kwargs.get("IEXP", global_const.IEXP)
+    from .init import EXPERIMENTS
+
+    IEXP = kwargs.get("IEXP", global_const.IEXP)
+    if IEXP not in EXPERIMENTS:
+        listing = "; ".join(f"{n}: {d}" for n, (d, _) in EXPERIMENTS.items())
+        raise ValueError(f"There is no experiment IEXP={IEXP!r}. Choose one of - {listing}.")
+    global_const.IEXP = IEXP
 
     global_const.NJ = kwargs.get("NJ", global_const.NJ)
     global_const.NK = kwargs.get("NK", global_const.NK)
