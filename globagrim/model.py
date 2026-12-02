@@ -3,7 +3,7 @@ from . import driver
 
 
 def run(**kwargs):
-    """Integrate the model forward in time and write the result to NetCDF.
+    """Integrate the model forward in time and write the result to NetCDF or Zarr.
 
     All parameters are optional; any parameter you omit keeps whatever
     value it had on the previous call (the first call uses the built-in
@@ -19,7 +19,8 @@ def run(**kwargs):
         isolated mountain in North America, ``3`` random wind field.
     :param float INT: Output interval in hours; ``0`` (the default) writes
         every time step.
-    :param str OUT: Output NetCDF file path.
+    :param str OUT: Output path. A path ending in ``.zarr`` writes a Zarr
+        store; any other path writes a NetCDF file.
     """
     global_const.IEXP = kwargs.get("IEXP", global_const.IEXP)
 
@@ -38,17 +39,17 @@ def run(**kwargs):
 
 
 def plot(**kwargs):
-    """Plot one field from the NetCDF file written by the preceding run().
+    """Plot one field from the output written by the preceding run().
 
     :meth:`run` must have been called at least once before calling this,
-    since it reads back the file that call wrote. All parameters are
+    since it reads back the NetCDF file or Zarr store that call wrote. All parameters are
     optional.
 
     :param str var_name: Field to plot - ``SE`` (surface elevation),
         ``PSG`` (sea level pressure), ``T`` (temperature), ``U`` (zonal
         wind), or ``V`` (meridional wind).
-    :param int out_step: Output time step to plot (index into the NetCDF
-        file's ``time`` dimension).
+    :param int out_step: Output time step to plot (index into the output's
+        ``time`` dimension).
     :param tuple center: ``(lon, lat)`` map projection center.
     :param tuple min_max: ``(min, max)`` fixed colorbar range; omit for an
         automatic range.

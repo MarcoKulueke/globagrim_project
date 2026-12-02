@@ -32,7 +32,7 @@ To also install the development/docs extras (`jupyter`, `pytest`, `sphinx`), run
 
 ---
 ### Alternative
-If you already have `numpy`, `xarray`, `netcdf4`, `matplotlib`, `cartopy`, `numba`, `pip` installed, you could add the GLOBAGRIM package to your current environment by executing:
+If you already have `numpy`, `xarray`, `netcdf4`, `zarr`, `matplotlib`, `cartopy`, `numba`, `pip` installed, you could add the GLOBAGRIM package to your current environment by executing:
 ```bash
 pip install git+https://github.com/MarcoKulueke/globagrim_project.git#egg=globagrim
 ```
@@ -57,7 +57,8 @@ model.run()
 
 All parameters are optional and keyword-only; any you omit keep their
 previous value (the first call uses the built-in defaults). `model.run()`
-writes its output to a NetCDF file at `OUT` as it integrates:
+writes its output to `OUT` as it integrates - a NetCDF file by default, or a
+[Zarr](https://zarr.dev) store if the path ends in `.zarr`:
 
 - `NJ` Number of west-east circles of longitude
 - `NK` Number of north-south circles of latitude
@@ -69,7 +70,7 @@ writes its output to a NetCDF file at `OUT` as it integrates:
   - `2` - flow over an isolated mountain in North America
   - `3` - random wind field
 - `INT` Output interval in hours (`0`, the default, writes every time step)
-- `OUT` Output NetCDF file path
+- `OUT` Output path, e.g. `"output.nc"` (NetCDF, the default) or `"output.zarr"` (Zarr)
 
 ### Visualizing the results
 
@@ -77,7 +78,7 @@ writes its output to a NetCDF file at `OUT` as it integrates:
 model.plot()
 ```
 
-Reads back the NetCDF file written by the preceding `model.run()` call and
+Reads back the NetCDF file or Zarr store written by the preceding `model.run()` call and
 renders one field as a map, so `model.run()` must be called at least once
 before `model.plot()`. All parameters are optional:
 
@@ -87,7 +88,7 @@ before `model.plot()`. All parameters are optional:
   - `T` Temperature
   - `U` Zonal (east-west) wind
   - `V` Meridional (north-south) wind
-- `out_step` Output time step to plot (index into the NetCDF file's `time` dimension)
+- `out_step` Output time step to plot (index into the output's `time` dimension)
 - `center` Tuple `(<lon>, <lat>)`, map projection center
 - `min_max` Tuple `(<min>, <max>)` fixed colorbar range; omit for an automatic range
 - `save` Path to save the figure to (e.g. `"test.png"`); omit to display it interactively instead

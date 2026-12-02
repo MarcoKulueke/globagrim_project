@@ -39,3 +39,38 @@ def test_plot_does_not_raise(tmp_path):
     model.plot(save=str(png))
 
     assert png.exists()
+
+
+def test_run_writes_zarr_matching_netcdf(tmp_path):
+    # A `.zarr` output path writes a Zarr store holding the same data,
+    # dimensions and attributes as the NetCDF output of the same run.
+    import numpy as np
+    import xarray as xr
+
+    nc = tmp_path / "run.nc"
+    zr = tmp_path / "run.zarr"
+
+    model.run(NJ=18, NK=9, TF=0.025, DT=15.0, OUT=str(nc))
+    model.run(NJ=18, NK=9, TF=0.025, DT=15.0, OUT=str(zr))
+
+    with xr.open_dataset(nc, decode_times=False) as ds_nc, xr.open_dataset(
+        zr, engine="zarr", decode_times=False
+    ) as ds_zr:
+        assert dict(ds_zr.sizes) == dict(ds_nc.sizes)
+        assert ds_zr.sizes["time"] > 1
+        assert ds_zr.attrs == ds_nc.attrs
+        for name in ds_nc.variables:
+            assert ds_zr[name].dims == ds_nc[name].dims
+            assert ds_zr[name].dtype == ds_nc[name].dtype
+            assert ds_zr[name].attrs == ds_nc[name].attrs
+            np.testing.assert_array_equal(ds_zr[name].values, ds_nc[name].values)
+
+
+def test_plot_reads_zarr_output(tmp_path):
+    out = tmp_path / "plot_run.zarr"
+    png = tmp_path / "plot.png"
+
+    model.run(NJ=18, NK=9, TF=0.0, OUT=str(out))
+    model.plot(var_name="T", save=str(png))
+
+    assert png.exists()
