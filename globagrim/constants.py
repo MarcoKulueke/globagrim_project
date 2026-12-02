@@ -7,10 +7,9 @@ class GLOBAL_CONST:
     NJ = 144  # west-east / number of circles of longitude
     NK = 72  # north-south / number of circles of latitude
     NL = 20  # number of SIGMA-surfaces
-    DT = 15.0  # time step in SECONDS
-    #    TF = 240.0  # total integration time in HOURS
-    TF = 0.025  # total integration time in HOURS
-    NOUT = 60  # output every NOUT time steps
+    DT = 15.0  # time step in SECONDS actually used (set from DT_setting at the start of each run)
+    DT_setting = "auto"  # DT parameter of model.run(): "auto" or a time step in seconds
+    TF = 0.25  # total integration time in HOURS (a full physical run is ~240.0 hours)
     PS0 = 100000.0  # reference pressure experiment 1
     RE = 6.371e6  # earth radius
     RHOS = 1.3  # mean air density at surface
@@ -21,10 +20,11 @@ class GLOBAL_CONST:
     FKAP = RD / CP  # heat capacity ratio
     T0 = 250.0  # reference temperature
     IEXP = 1  # experiment number
-    NTFIL = 8640  # number of filter time steps if lfin=.true.
-    FKD = 2.0e5  # diffusion coefficient if LDIFF=.true.
-    #    LDIFF = True  # switch for horizontal diffusion
-    #    lfil = False  # switch for dynamic filter
+    LDIFF = False  # switch for horizontal diffusion of wind and temperature
+    FKD = 2.0e5  # horizontal diffusion coefficient in m2/s, used if LDIFF
+    LFIL = False  # switch for the Robert-Asselin time filter
+    NTFIL = 0.0  # hours from the start during which the filter is applied, if LFIL (0: whole run)
+    FILC = 0.05  # Robert-Asselin filter coefficient
     #
     output_path = os.path.join("output.nc")
     output_int = 0 # output intervall in hours
