@@ -52,4 +52,11 @@ if "NUMBA_NUM_THREADS" not in os.environ:
     # numba may already have been imported (and read the variable) earlier
     numba.set_num_threads(min(_n, numba.config.NUMBA_NUM_THREADS))
 
+from importlib.metadata import PackageNotFoundError, version  # noqa: E402
+
+try:
+    __version__ = version("globagrim")
+except PackageNotFoundError:  # running from a source tree that isn't installed
+    __version__ = "unknown"
+
 from . import model  # noqa: E402
