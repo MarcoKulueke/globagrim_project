@@ -183,6 +183,14 @@ Build the documentation with:
 cd docs && uv run make html
 ```
 
+[Binder](https://mybinder.org) cannot read `uv.lock`, so it installs from
+`requirements.txt` (with the Python version from `runtime.txt`) instead. That
+file is generated from `uv.lock` - regenerate it whenever you change the
+dependencies:
+```bash
+uv export --format requirements-txt --extra dev --no-hashes -o requirements.txt
+```
+
 ## License
 
 MIT - see [LICENSE.md](LICENSE.md).
