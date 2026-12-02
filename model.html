@@ -1,24 +1,26 @@
 <!DOCTYPE html>
 
-<html lang="en">
+<html lang="en" data-content_root="./">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Functions &#8212; globagrim_env  documentation</title>
-    <link rel="stylesheet" type="text/css" href="_static/pygments.css" />
-    <link rel="stylesheet" type="text/css" href="_static/alabaster.css" />
-    <script data-url_root="./" id="documentation_options" src="_static/documentation_options.js"></script>
-    <script src="_static/doctools.js"></script>
-    <script src="_static/sphinx_highlight.js"></script>
+    <title>Functions &#8212; GLOBAGRIM  documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=27fed22d" />
+    <script src="_static/documentation_options.js?v=5929fcd5"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
-    <link rel="prev" title="Welcome to mypackage’s documentation!" href="index.html" />
+    <link rel="prev" title="GLOBAGRIM documentation" href="index.html" />
    
   <link rel="stylesheet" href="_static/custom.css" type="text/css" />
   
+
   
-  <meta name="viewport" content="width=device-width, initial-scale=0.9, maximum-scale=0.9" />
+  
 
   </head><body>
   
@@ -30,12 +32,84 @@
 
           <div class="body" role="main">
             
-  <section id="module-globagrim">
-<span id="functions"></span><h1>Functions<a class="headerlink" href="#module-globagrim" title="Permalink to this heading">¶</a></h1>
-<table class="autosummary longtable docutils align-default">
-<tbody>
-</tbody>
-</table>
+  <section id="module-globagrim.model">
+<span id="functions"></span><h1>Functions<a class="headerlink" href="#module-globagrim.model" title="Link to this heading">¶</a></h1>
+<dl class="py function">
+<dt class="sig sig-object py" id="globagrim.model.plot">
+<span class="sig-prename descclassname"><span class="pre">globagrim.model.</span></span><span class="sig-name descname"><span class="pre">plot</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#globagrim.model.plot" title="Link to this definition">¶</a></dt>
+<dd><p>Plot one field from the output written by the preceding run().</p>
+<p><a class="reference internal" href="#globagrim.model.run" title="globagrim.model.run"><code class="xref py py-meth docutils literal notranslate"><span class="pre">run()</span></code></a> must have been called at least once before calling this,
+since it reads back the NetCDF file or Zarr store that call wrote. All parameters are
+optional.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>var_name</strong> (<em>str</em>) – Field to plot - <code class="docutils literal notranslate"><span class="pre">SE</span></code> (surface elevation),
+<code class="docutils literal notranslate"><span class="pre">PSG</span></code> (sea level pressure), <code class="docutils literal notranslate"><span class="pre">T</span></code> (temperature), <code class="docutils literal notranslate"><span class="pre">U</span></code> (zonal
+wind), or <code class="docutils literal notranslate"><span class="pre">V</span></code> (meridional wind).</p></li>
+<li><p><strong>out_step</strong> (<em>int</em>) – Output time step to plot (index into the output’s
+<code class="docutils literal notranslate"><span class="pre">time</span></code> dimension).</p></li>
+<li><p><strong>center</strong> (<em>tuple</em>) – <code class="docutils literal notranslate"><span class="pre">(lon,</span> <span class="pre">lat)</span></code> map projection center.</p></li>
+<li><p><strong>min_max</strong> (<em>tuple</em>) – <code class="docutils literal notranslate"><span class="pre">(min,</span> <span class="pre">max)</span></code> fixed colorbar range; omit for an
+automatic range.</p></li>
+<li><p><strong>save</strong> (<em>str</em>) – Path to save the figure to; omit to display it
+interactively instead.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="globagrim.model.run">
+<span class="sig-prename descclassname"><span class="pre">globagrim.model.</span></span><span class="sig-name descname"><span class="pre">run</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#globagrim.model.run" title="Link to this definition">¶</a></dt>
+<dd><p>Integrate the model forward in time and write the result to NetCDF or Zarr.</p>
+<p>All parameters are optional; any parameter you omit keeps whatever
+value it had on the previous call (the first call uses the built-in
+defaults from <code class="xref py py-mod docutils literal notranslate"><span class="pre">globagrim.constants</span></code>).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>NJ</strong> (<em>int</em>) – Number of west-east circles of longitude.</p></li>
+<li><p><strong>NK</strong> (<em>int</em>) – Number of north-south circles of latitude.</p></li>
+<li><p><strong>NL</strong> (<em>int</em>) – Number of vertical levels.</p></li>
+<li><p><strong>TF</strong> (<em>float</em>) – Total integration time, in hours.</p></li>
+<li><p><strong>DT</strong> – Integration time step, in seconds, or <code class="docutils literal notranslate"><span class="pre">&quot;auto&quot;</span></code> (the
+default) to use a stable time step for the chosen grid. The finer
+the grid, the smaller the time step has to be (see
+<code class="xref py py-mod docutils literal notranslate"><span class="pre">globagrim.stability</span></code>); a DT above the estimated limit gives a
+warning, and a run that becomes unstable stops with a
+<code class="xref py py-class docutils literal notranslate"><span class="pre">ModelInstabilityError</span></code>.</p></li>
+<li><p><strong>IEXP</strong> (<em>int</em>) – Experiment number selecting the initial condition -
+<code class="docutils literal notranslate"><span class="pre">1</span></code> low pressure system over the Pacific, <code class="docutils literal notranslate"><span class="pre">2</span></code> flow over an
+isolated mountain in North America, <code class="docutils literal notranslate"><span class="pre">3</span></code> random wind field (becomes
+unstable on purpose), <code class="docutils literal notranslate"><span class="pre">4</span></code> pressure pulse travelling around the
+globe, <code class="docutils literal notranslate"><span class="pre">5</span></code> the low of experiment 1 on a non-rotating Earth, <code class="docutils literal notranslate"><span class="pre">6</span></code> balanced
+westerly flow.</p></li>
+<li><p><strong>INT</strong> (<em>float</em>) – Output interval in hours; <code class="docutils literal notranslate"><span class="pre">0</span></code> (the default) writes
+every time step. Intervals that are not a whole number of time steps
+are rounded to the nearest one.</p></li>
+<li><p><strong>OUT</strong> (<em>str</em>) – Output path. A path ending in <code class="docutils literal notranslate"><span class="pre">.zarr</span></code> writes a Zarr
+store; any other path writes a NetCDF file.</p></li>
+<li><p><strong>LDIFF</strong> (<em>bool</em>) – Switch on horizontal diffusion of wind and
+temperature (default <code class="docutils literal notranslate"><span class="pre">False</span></code>). It damps small-scale noise, so runs
+stay stable for longer, but it also smooths the real flow.</p></li>
+<li><p><strong>FKD</strong> (<em>float</em>) – Diffusion coefficient in m²/s (default <code class="docutils literal notranslate"><span class="pre">2e5</span></code>), used
+if <code class="docutils literal notranslate"><span class="pre">LDIFF</span></code> is on. Larger values smooth more - and lower the
+largest stable time step on fine grids.</p></li>
+<li><p><strong>LFIL</strong> (<em>bool</em>) – Switch on the Robert-Asselin time filter (default
+<code class="docutils literal notranslate"><span class="pre">False</span></code>), which damps the leapfrog scheme’s spurious
+“computational mode”.</p></li>
+<li><p><strong>NTFIL</strong> (<em>float</em>) – Hours from the start during which the filter is
+applied, if <code class="docutils literal notranslate"><span class="pre">LFIL</span></code> is on; <code class="docutils literal notranslate"><span class="pre">0</span></code> (the default) filters the whole
+run.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>TypeError</strong> – for a parameter name not listed above.</p>
+</dd>
+</dl>
+</dd></dl>
+
 </section>
 
 
@@ -43,9 +117,9 @@
           
         </div>
       </div>
-      <div class="sphinxsidebar" role="navigation" aria-label="main navigation">
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
         <div class="sphinxsidebarwrapper">
-<h1 class="logo"><a href="index.html">globagrim_env</a></h1>
+<h1 class="logo"><a href="index.html">GLOBAGRIM</a></h1>
 
 
 
@@ -54,29 +128,32 @@
 
 
 
-<h3>Navigation</h3>
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
 <ul class="current">
-<li class="toctree-l1 current"><a class="current reference internal" href="#">Functions</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Functions</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#globagrim.model.plot"><code class="docutils literal notranslate"><span class="pre">plot()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#globagrim.model.run"><code class="docutils literal notranslate"><span class="pre">run()</span></code></a></li>
+</ul>
+</li>
 </ul>
 
 <div class="relations">
 <h3>Related Topics</h3>
 <ul>
   <li><a href="index.html">Documentation overview</a><ul>
-      <li>Previous: <a href="index.html" title="previous chapter">Welcome to mypackage’s documentation!</a></li>
+      <li>Previous: <a href="index.html" title="previous chapter">GLOBAGRIM documentation</a></li>
   </ul></li>
 </ul>
 </div>
-<div id="searchbox" style="display: none" role="search">
-  <h3 id="searchlabel">Quick search</h3>
-    <div class="searchformwrapper">
-    <form class="search" action="search.html" method="get">
-      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
-      <input type="submit" value="Go" />
-    </form>
-    </div>
-</div>
-<script>document.getElementById('searchbox').style.display = "block"</script>
 
 
 
@@ -90,11 +167,11 @@
       <div class="clearer"></div>
     </div>
     <div class="footer">
-      &copy;2022, Marco Kulüke.
+      &#169;2022, Marco Kulüke.
       
       |
-      Powered by <a href="http://sphinx-doc.org/">Sphinx 7.0.1</a>
-      &amp; <a href="https://github.com/bitprophet/alabaster">Alabaster 0.7.13</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
       |
       <a href="_sources/model.rst.txt"
