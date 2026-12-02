@@ -1,5 +1,31 @@
+import difflib
+
 from .constants import global_const
 from . import driver
+
+RUN_PARAMETERS = ("NJ", "NK", "NL", "TF", "DT", "IEXP", "INT", "OUT")
+PLOT_PARAMETERS = ("var_name", "out_step", "center", "min_max", "save")
+
+
+def _check_parameters(kwargs, valid, function):
+    """Raise a TypeError naming any parameter not in ``valid``.
+
+    Without this check a misspelled parameter (``dt=60`` instead of
+    ``DT=60``) would be silently ignored.
+    """
+    for name in kwargs:
+        if name in valid:
+            continue
+        suggestion = [p for p in valid if p.lower() == name.lower()]
+        if not suggestion:
+            suggestion = difflib.get_close_matches(name, valid, n=1)
+        if not suggestion:
+            suggestion = [p for p in valid if p.lower().startswith(name.lower())]
+        hint = f" Did you mean '{suggestion[0]}'?" if suggestion else ""
+        raise TypeError(
+            f"{function}() got an unknown parameter '{name}'.{hint} "
+            f"Valid parameters are: {', '.join(valid)}."
+        )
 
 
 def run(**kwargs):
@@ -13,7 +39,12 @@ def run(**kwargs):
     :param int NK: Number of north-south circles of latitude.
     :param int NL: Number of vertical levels.
     :param float TF: Total integration time, in hours.
-    :param float DT: Integration time step, in seconds.
+    :param DT: Integration time step, in seconds, or ``"auto"`` (the
+        default) to use a stable time step for the chosen grid. The finer
+        the grid, the smaller the time step has to be (see
+        :mod:`globagrim.stability`); a DT above the estimated limit gives a
+        warning, and a run that becomes unstable stops with a
+        :class:`~globagrim.stability.ModelInstabilityError`.
     :param int IEXP: Experiment number selecting the initial condition -
         ``1`` low pressure system over the Pacific, ``2`` flow over an
         isolated mountain in North America, ``3`` random wind field.
@@ -22,14 +53,21 @@ def run(**kwargs):
         are rounded to the nearest one.
     :param str OUT: Output path. A path ending in ``.zarr`` writes a Zarr
         store; any other path writes a NetCDF file.
+    :raises TypeError: for a parameter name not listed above.
     """
+    _check_parameters(kwargs, RUN_PARAMETERS, "run")
+
     global_const.IEXP = kwargs.get("IEXP", global_const.IEXP)
 
     global_const.NJ = kwargs.get("NJ", global_const.NJ)
     global_const.NK = kwargs.get("NK", global_const.NK)
     global_const.NL = kwargs.get("NL", global_const.NL)
 
-    global_const.DT = kwargs.get("DT", global_const.DT)
+    DT = kwargs.get("DT", global_const.DT_setting)
+    if not (isinstance(DT, str) and DT.lower() == "auto"):
+        if isinstance(DT, str) or not DT > 0:
+            raise ValueError(f"DT must be 'auto' or a positive number of seconds, not {DT!r}.")
+    global_const.DT_setting = DT
     global_const.TF = kwargs.get("TF", global_const.TF)
 
     global_const.output_int = kwargs.get("INT", global_const.output_int)
@@ -57,6 +95,8 @@ def plot(**kwargs):
     :param str save: Path to save the figure to; omit to display it
         interactively instead.
     """
+    _check_parameters(kwargs, PLOT_PARAMETERS, "plot")
+
     from . import visualization
 
     var_name = kwargs.get("var_name", "PSG")

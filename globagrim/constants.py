@@ -7,7 +7,8 @@ class GLOBAL_CONST:
     NJ = 144  # west-east / number of circles of longitude
     NK = 72  # north-south / number of circles of latitude
     NL = 20  # number of SIGMA-surfaces
-    DT = 15.0  # time step in SECONDS
+    DT = 15.0  # time step in SECONDS actually used (set from DT_setting at the start of each run)
+    DT_setting = "auto"  # DT parameter of model.run(): "auto" or a time step in seconds
     TF = 0.25  # total integration time in HOURS (a full physical run is ~240.0 hours)
     PS0 = 100000.0  # reference pressure experiment 1
     RE = 6.371e6  # earth radius

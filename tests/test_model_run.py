@@ -109,3 +109,67 @@ def test_run_keeps_output_interval_across_calls(tmp_path):
     model.run(OUT=str(tmp_path / "b.nc"))
     assert global_const.output_int == 0.5
     model.run(INT=0, OUT=str(tmp_path / "c.nc"))
+
+
+def test_auto_time_step_scales_with_grid():
+    from globagrim.stability import auto_dt, max_stable_dt
+
+    # the long-standing default grid keeps its 15 s time step
+    assert auto_dt(144, 72) == 15.0
+    assert auto_dt(72, 36) == 60.0
+    for NJ, NK in [(36, 18), (72, 36), (144, 72), (288, 144)]:
+        assert auto_dt(NJ, NK) < max_stable_dt(NJ, NK)
+    # finer grid -> smaller limit
+    assert max_stable_dt(288, 144) < max_stable_dt(144, 72) < max_stable_dt(72, 36)
+
+
+def test_run_rejects_misspelled_parameter():
+    import pytest
+
+    with pytest.raises(TypeError, match="Did you mean 'DT'"):
+        model.run(dt=60)
+    with pytest.raises(TypeError, match="Did you mean 'var_name'"):
+        model.plot(var="U")
+    with pytest.raises(ValueError, match="DT must be"):
+        model.run(DT=-5)
+
+
+def test_unstable_run_stops_with_clear_error(tmp_path):
+    # Regression test: a time step above the stability limit used to run to
+    # the end and silently fill the output with NaN.
+    import numpy as np
+    import pytest
+    import xarray as xr
+
+    from globagrim.stability import ModelInstabilityError
+
+    out = tmp_path / "unstable.nc"
+    try:
+        with pytest.warns(UserWarning, match="stability limit"):
+            with pytest.raises(ModelInstabilityError, match="DT='auto'"):
+                model.run(NJ=36, NK=18, TF=24, DT=1200, INT=1, OUT=str(out))
+    finally:
+        model.run(DT="auto", TF=0.0, OUT=str(tmp_path / "reset.nc"))
+
+    # the output up to the last stable step stays readable and finite
+    with xr.open_dataset(out, decode_times=False) as ds:
+        assert ds.sizes["time"] >= 1
+        assert np.isfinite(ds["U"].values).all()
+
+
+def test_experiment_3_instability_is_not_blamed_on_time_step(tmp_path):
+    # Experiment 3 (random wind field) is meant to become unstable even with
+    # a stable time step; the error must not tell students to shrink DT.
+    import numpy as np
+    import pytest
+
+    from globagrim.stability import ModelInstabilityError
+
+    np.random.seed(0)
+    with pytest.raises(ModelInstabilityError, match="not the cause") as err:
+        model.run(
+            NJ=36, NK=18, TF=24, DT="auto", IEXP=3, INT=1,
+            OUT=str(tmp_path / "exp3.nc"),
+        )
+    assert "smaller DT" not in str(err.value)
+    model.run(IEXP=1, TF=0.0, OUT=str(tmp_path / "reset.nc"))

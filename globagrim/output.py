@@ -312,6 +312,12 @@ def _close_zarr():
 
     # write the last, partly filled block
     _flush_zarr(global_int.ntout + 1 - zarr_block_start)
+    # if the run stopped early (e.g. it became unstable), drop the time
+    # steps that were sized up front but never written
+    n_written = global_int.ntout + 1
+    for arr in zarr_arrays.values():
+        if arr.shape[0] > n_written:
+            arr.resize((n_written,) + arr.shape[1:])
     with warnings.catch_warnings():
         # Zarr v3 has no consolidated-metadata spec yet; zarr-python and
         # xarray support it anyway and it speeds up opening the store

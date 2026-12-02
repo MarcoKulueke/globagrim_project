@@ -64,13 +64,53 @@ writes its output to `OUT` as it integrates - a NetCDF file by default, or a
 - `NK` Number of north-south circles of latitude
 - `NL` Number of vertical levels
 - `TF` Total integration time, in hours
-- `DT` Integration time step, in seconds
+- `DT` Integration time step, in seconds, or `"auto"` (the default) to let the model pick a stable time step for the grid - see below
 - `IEXP` Experiment number, selecting the initial condition:
   - `1` - low pressure system over the Pacific
   - `2` - flow over an isolated mountain in North America
-  - `3` - random wind field
+  - `3` - random wind field (meant to become unstable - see below)
 - `INT` Output interval in hours (`0`, the default, writes every time step; other values are rounded to a whole number of time steps)
 - `OUT` Output path, e.g. `"output.nc"` (NetCDF, the default) or `"output.zarr"` (Zarr)
+
+A misspelled parameter name (e.g. `dt=60` instead of `DT=60`) raises an error
+that suggests the right name.
+
+### Choosing the grid and the time step
+
+The grid size is set by `NJ` (points around a circle of latitude) and `NK`
+(points from pole to pole); `NJ = 2 * NK` gives square grid cells at the
+equator. The grid spacing is `360 / NJ` degrees:
+
+| Grid | `NJ`, `NK` | Spacing | Automatic `DT` |
+|---|---|---|---|
+| coarse | `72, 36` | 5° | 60 s |
+| default | `144, 72` | 2.5° | 15 s |
+| fine | `288, 144` | 1.25° | 3 s |
+
+The time step cannot be chosen freely: the model is only stable if the
+fastest waves (about 300 m/s) do not cross more than one grid cell per time
+step (the *CFL criterion*). The narrowest grid cells are next to the poles,
+where the circles of longitude converge, so they set the limit. A finer grid
+therefore needs a smaller time step - halving the grid spacing roughly
+quarters the time step here, and makes a run about 16 times as expensive.
+
+With the default `DT="auto"`, the model picks a stable time step for the grid
+and prints it together with the estimated limit:
+
+```python
+model.run(NJ=72, NK=36)            # coarse grid, DT = 60 s chosen automatically
+model.run(NJ=72, NK=36, DT=30)     # a smaller time step of your own
+```
+
+If you set a `DT` above the estimated limit you get a warning, and if the run
+does become unstable it stops with a `ModelInstabilityError` that explains
+why. The output up to the last stable step is kept, so you can plot how the
+instability started.
+
+A run can also become unstable with a stable time step: the model has no
+diffusion or time filter, so small-scale disturbances can grow until the run
+breaks down. Experiment 3 is set up to show this - its random wind field breaks
+down within about an hour of model time, whatever the time step.
 
 ### Visualizing the results
 
