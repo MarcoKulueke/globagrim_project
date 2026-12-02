@@ -1,233 +1,263 @@
 from .variables import global_const, global_int, global_array
-from numba import njit # type: ignore
+from numba import njit, prange # type: ignore
 
 #                             #
 # Berechnen der Zeittendenzen #
 #                             #
+
+# Parallelization pattern used by every kernel below: the outer loop over
+# longitude (j) is a `prange`, so numba splits it across threads once per
+# kernel call; the latitude (k) and level (l) loops run serially inside each
+# thread, with `l` innermost because it is the contiguous axis of the
+# (NJ + 2, NK + 2, NL) arrays. Writing the level loop out explicitly (instead
+# of `a[j, k, :] = ...` slice expressions) matters: with parallel=True numba
+# parallelizes every array expression on its own, so a slice expression
+# inside the j/k loops would start the thread pool and allocate temporaries
+# once per grid point.
 
 @njit(parallel=True, fastmath=True)
 def true_wind_and_abs_ps(NK, NJ, psg, ps, PS0, uw, u, vw, v, tw, t):
     #
     # calculation of true wind component and absolute surface pressure
     #
-    for k in range(0, NK + 2):
-        for j in range(0, NJ + 2):
+    NL = u.shape[2]
+    for j in prange(0, NJ + 2):
+        for k in range(0, NK + 2):
             psg[j, k] = ps[j, k] + PS0
-            uw[j, k, :] = u[j, k, :] / psg[j, k]
-            vw[j, k, :] = v[j, k, :] / psg[j, k]
-            tw[j, k, :] = t[j, k, :] / psg[j, k]
+            for l in range(NL):
+                uw[j, k, l] = u[j, k, l] / psg[j, k]
+                vw[j, k, l] = v[j, k, l] / psg[j, k]
+                tw[j, k, l] = t[j, k, l] / psg[j, k]
 
 @njit(parallel=True, fastmath=True)
 def geopential(gp, NL, phis, RD, tw, alp):
     #
     # calculation of geopotential with hydrostatic equation
     #
-    gp[:, :, NL - 1] = (
-        phis[:, :]
-        + RD
-        * tw[:, :, NL - 1]
-        * alp[NL - 1]
-    )
-    for l in range(NL - 2, -1, -1):
-        gp[:, :, l] = (
-            gp[:, :, l + 1]
-            + RD
-            * (tw[:, :, l] + tw[:, :, l + 1])
-            * alp[l]
-        )
+    for j in prange(gp.shape[0]):
+        for k in range(gp.shape[1]):
+            gp[j, k, NL - 1] = (
+                phis[j, k]
+                + RD
+                * tw[j, k, NL - 1]
+                * alp[NL - 1]
+            )
+            for l in range(NL - 2, -1, -1):
+                gp[j, k, l] = (
+                    gp[j, k, l + 1]
+                    + RD
+                    * (tw[j, k, l] + tw[j, k, l + 1])
+                    * alp[l]
+                )
 
 @njit(parallel=True, fastmath=True)
 def zonal_pressure_gradient_force(NK, NJ, apx, RD, tw, T0, ps, dx, psg, gp):
     #
     # zonal pressure gradient force
     #
-    for k in range(1, NK + 1):
-        for j in range(1, NJ + 1):
-            apx[j, k, :] = (
-                -RD
-                * (tw[j, k, :] + T0)
-                * (ps[j + 1, k] - ps[j - 1, k])
-                / dx[k]
-                / 2.0
-                - psg[j, k]
-                * (gp[j + 1, k, :] - gp[j - 1, k, :])
-                / dx[k]
-                / 2.0
-            )
+    NL = apx.shape[2]
+    for j in prange(1, NJ + 1):
+        for k in range(1, NK + 1):
+            for l in range(NL):
+                apx[j, k, l] = (
+                    -RD
+                    * (tw[j, k, l] + T0)
+                    * (ps[j + 1, k] - ps[j - 1, k])
+                    / dx[k]
+                    / 2.0
+                    - psg[j, k]
+                    * (gp[j + 1, k, l] - gp[j - 1, k, l])
+                    / dx[k]
+                    / 2.0
+                )
 
 @njit(parallel=True, fastmath=True)
 def meridional_pressure_gradient_force(NK, NJ, apy, RD, tw, T0, ps, dy, psg, gp):
     #
     # meridional pressure gradient force
     #
-    for k in range(1, NK + 1):
-        for j in range(1, NJ + 1):
-            apy[j, k, :] = (
-                -RD
-                * (tw[j, k, :] + T0)
-                * (ps[j, k + 1] - ps[j, k - 1])
-                / dy
-                / 2.0
-                - psg[j, k]
-                * (gp[j, k + 1, :] - gp[j, k - 1, :])
-                / dy
-                / 2.0
-            )
+    NL = apy.shape[2]
+    for j in prange(1, NJ + 1):
+        for k in range(1, NK + 1):
+            for l in range(NL):
+                apy[j, k, l] = (
+                    -RD
+                    * (tw[j, k, l] + T0)
+                    * (ps[j, k + 1] - ps[j, k - 1])
+                    / dy
+                    / 2.0
+                    - psg[j, k]
+                    * (gp[j, k + 1, l] - gp[j, k - 1, l])
+                    / dy
+                    / 2.0
+                )
 
 @njit(parallel=True, fastmath=True)
 def corioles_and_centrifugal_force(NK, NJ, acx, f, uw, sn, cs, RE, v, acy, u):
     #
     # coriolis and centrifugal force
     #
-    for k in range(1, NK + 1):
-        for j in range(1, NJ + 1):
-            acx[j, k, :] = (
-                f[k]
-                + uw[j, k, :]
-                * sn[k]
-                / cs[k]
-                / RE
-            ) * v[j, k, :]
-            acy[j, k, :] = (
-                -(
+    NL = acx.shape[2]
+    for j in prange(1, NJ + 1):
+        for k in range(1, NK + 1):
+            for l in range(NL):
+                acx[j, k, l] = (
                     f[k]
-                    + uw[j, k, :]
+                    + uw[j, k, l]
                     * sn[k]
                     / cs[k]
                     / RE
+                ) * v[j, k, l]
+                acy[j, k, l] = (
+                    -(
+                        f[k]
+                        + uw[j, k, l]
+                        * sn[k]
+                        / cs[k]
+                        / RE
+                    )
+                    * u[j, k, l]
                 )
-                * u[j, k, :]
-            )
 
 @njit(parallel=True, fastmath=True)
 def div_zonal_impulse(NK, NJ, du, u, uw, dx, v, cs, dy):
     #
     # zonal divergence of momentum
     #
-    for k in range(1, NK + 1):
-        for j in range(1, NJ + 1):
-            du[j, k, :] = (
-                (
-                    (u[j + 1, k, :] + u[j, k, :])
-                    * (uw[j + 1, k, :] + uw[j, k, :])
-                    - (u[j, k, :] + u[j - 1, k, :])
-                    * (uw[j, k, :] + uw[j - 1, k, :])
-                )
-                / 4.0
-                / dx[k]
-                + (
+    NL = du.shape[2]
+    for j in prange(1, NJ + 1):
+        for k in range(1, NK + 1):
+            for l in range(NL):
+                du[j, k, l] = (
                     (
-                        v[j, k + 1, :] * cs[k + 1]
-                        + v[j, k, :] * cs[k]
+                        (u[j + 1, k, l] + u[j, k, l])
+                        * (uw[j + 1, k, l] + uw[j, k, l])
+                        - (u[j, k, l] + u[j - 1, k, l])
+                        * (uw[j, k, l] + uw[j - 1, k, l])
                     )
-                    * (uw[j, k + 1, :] + uw[j, k, :])
-                    - (
-                        v[j, k, :] * cs[k]
-                        + v[j, k - 1, :] * cs[k - 1]
+                    / 4.0
+                    / dx[k]
+                    + (
+                        (
+                            v[j, k + 1, l] * cs[k + 1]
+                            + v[j, k, l] * cs[k]
+                        )
+                        * (uw[j, k + 1, l] + uw[j, k, l])
+                        - (
+                            v[j, k, l] * cs[k]
+                            + v[j, k - 1, l] * cs[k - 1]
+                        )
+                        * (uw[j, k, l] + uw[j, k - 1, l])
                     )
-                    * (uw[j, k, :] + uw[j, k - 1, :])
+                    / 4.0
+                    / dy
+                    / cs[k]
                 )
-                / 4.0
-                / dy
-                / cs[k]
-            )
 
 @njit(parallel=True, fastmath=True)
 def div_meridional_impulse(NK, NJ, dv, u, vw, dx, v, cs, dy):
     #
     # meridional divergence of momentum
     #
-    for k in range(1, NK + 1):
-        for j in range(1, NJ + 1):
-            dv[j, k, :] = (
-                (
-                    (u[j + 1, k, :] + u[j, k, :])
-                    * (vw[j + 1, k, :] + vw[j, k, :])
-                    - (u[j, k, :] + u[j - 1, k, :])
-                    * (vw[j, k, :] + vw[j - 1, k, :])
-                )
-                / 4.0
-                / dx[k]
-                + (
+    NL = dv.shape[2]
+    for j in prange(1, NJ + 1):
+        for k in range(1, NK + 1):
+            for l in range(NL):
+                dv[j, k, l] = (
                     (
-                        v[j, k + 1, :] * cs[k + 1]
-                        + v[j, k, :] * cs[k]
+                        (u[j + 1, k, l] + u[j, k, l])
+                        * (vw[j + 1, k, l] + vw[j, k, l])
+                        - (u[j, k, l] + u[j - 1, k, l])
+                        * (vw[j, k, l] + vw[j - 1, k, l])
                     )
-                    * (vw[j, k + 1, :] + vw[j, k, :])
-                    - (
-                        v[j, k, :] * cs[k]
-                        + v[j, k - 1, :] * cs[k - 1]
+                    / 4.0
+                    / dx[k]
+                    + (
+                        (
+                            v[j, k + 1, l] * cs[k + 1]
+                            + v[j, k, l] * cs[k]
+                        )
+                        * (vw[j, k + 1, l] + vw[j, k, l])
+                        - (
+                            v[j, k, l] * cs[k]
+                            + v[j, k - 1, l] * cs[k - 1]
+                        )
+                        * (vw[j, k, l] + vw[j, k - 1, l])
                     )
-                    * (vw[j, k, :] + vw[j, k - 1, :])
+                    / 4.0
+                    / dy
+                    / cs[k]
                 )
-                / 4.0
-                / dy
-                / cs[k]
-            )
 
 @njit(parallel=True, fastmath=True)
 def div_temperature_flow(NK, NJ, dvt, u, tw, dx, v, cs, dy):
     #
     # divergence of temperature flow
     #
-    for k in range(1, NK + 1):
-        for j in range(1, NJ + 1):
-            dvt[j, k, :] = (
-                (
-                    (u[j + 1, k, :] + u[j, k, :])
-                    * (tw[j + 1, k, :] + tw[j, k, :])
-                    - (u[j, k, :] + u[j - 1, k, :])
-                    * (tw[j, k, :] + tw[j - 1, k, :])
-                )
-                / 4.0
-                / dx[k]
-                + (
+    NL = dvt.shape[2]
+    for j in prange(1, NJ + 1):
+        for k in range(1, NK + 1):
+            for l in range(NL):
+                dvt[j, k, l] = (
                     (
-                        v[j, k + 1, :] * cs[k + 1]
-                        + v[j, k, :] * cs[k]
+                        (u[j + 1, k, l] + u[j, k, l])
+                        * (tw[j + 1, k, l] + tw[j, k, l])
+                        - (u[j, k, l] + u[j - 1, k, l])
+                        * (tw[j, k, l] + tw[j - 1, k, l])
                     )
-                    * (tw[j, k + 1, :] + tw[j, k, :])
-                    - (
-                        v[j, k, :] * cs[k]
-                        + v[j, k - 1, :] * cs[k - 1]
+                    / 4.0
+                    / dx[k]
+                    + (
+                        (
+                            v[j, k + 1, l] * cs[k + 1]
+                            + v[j, k, l] * cs[k]
+                        )
+                        * (tw[j, k + 1, l] + tw[j, k, l])
+                        - (
+                            v[j, k, l] * cs[k]
+                            + v[j, k - 1, l] * cs[k - 1]
+                        )
+                        * (tw[j, k, l] + tw[j, k - 1, l])
                     )
-                    * (tw[j, k, :] + tw[j, k - 1, :])
+                    / 4.0
+                    / dy
+                    / cs[k]
                 )
-                / 4.0
-                / dy
-                / cs[k]
-            )
 
 @njit(parallel=True, fastmath=True)
 def div_weighted_wind(NK, NJ, d, u, dx, v, cs, dy):
     #
     # divergence of mass-wighted wind
     #
-    for k in range(1, NK + 1):
-        for j in range(1, NJ + 1):
-            d[j, k, :] = (
-                (u[j + 1, k, :] - u[j - 1, k, :])
-                / 2.0
-                / dx[k]
-                + (
-                    v[j, k + 1, :] * cs[k + 1]
-                    - v[j, k - 1, :] * cs[k - 1]
+    NL = d.shape[2]
+    for j in prange(1, NJ + 1):
+        for k in range(1, NK + 1):
+            for l in range(NL):
+                d[j, k, l] = (
+                    (u[j + 1, k, l] - u[j - 1, k, l])
+                    / 2.0
+                    / dx[k]
+                    + (
+                        v[j, k + 1, l] * cs[k + 1]
+                        - v[j, k - 1, l] * cs[k - 1]
+                    )
+                    / cs[k]
+                    / dy
+                    / 2.0
                 )
-                / cs[k]
-                / dy
-                / 2.0
-            )
 
 @njit(parallel=True, fastmath=True)
 def sigma_flow(dm, d, dsig, NL):
     #
     # divergence of mass flow between SIGMA=0 and SIGMA=SIGMA[l]
     #
-    dm[:, :, 1] = d[:, :, 1] * dsig
-    for l in range(2, NL):
-        dm[:, :, l] = (
-            dm[:, :, l - 1] + d[:, :, l] * dsig
-        )
+    for j in prange(dm.shape[0]):
+        for k in range(dm.shape[1]):
+            dm[j, k, 1] = d[j, k, 1] * dsig
+            for l in range(2, NL):
+                dm[j, k, l] = (
+                    dm[j, k, l - 1] + d[j, k, l] * dsig
+                )
 
 @njit(parallel=True, fastmath=True)
 def vert_speed_sigma(NL, dsdt, NJ, NK, sigma, psg, dm):
@@ -237,147 +267,151 @@ def vert_speed_sigma(NL, dsdt, NJ, NK, sigma, psg, dm):
     # loop runs through l = NL - 1 (the surface, sigma == 1.0): the formula
     # evaluates to exactly zero there by construction, which is the correct
     # boundary condition, so no separate case is needed for that level
-    for l in range(0, NL - 1):
-        dsdt[1 : NJ + 1, 1 : NK + 1, l] = (
-            sigma[l]
-            / psg[1 : NJ + 1, 1 : NK + 1]
-            * dm[
-                1 : NJ + 1, 1 : NK + 1, NL - 1
-            ]
-            - dm[1 : NJ + 1, 1 : NK + 1, l]
-            / psg[1 : NJ + 1, 1 : NK + 1]
-        )
+    for j in prange(1, NJ + 1):
+        for k in range(1, NK + 1):
+            for l in range(0, NL - 1):
+                dsdt[j, k, l] = (
+                    sigma[l]
+                    / psg[j, k]
+                    * dm[j, k, NL - 1]
+                    - dm[j, k, l]
+                    / psg[j, k]
+                )
 
 @njit(parallel=True, fastmath=True)
 def adiabatic_heating(NK, NJ, comp, FKAP, tw, T0, uw, ps, dx, vw, dy, alp, d, NL, dm, dsig):
     #
     # calculation of adiabatic compression heat
     #
-    for k in range(1, NK + 1):
-        for j in range(1, NJ + 1):
-            comp[j, k, :] = (
-                FKAP
-                * (tw[j, k, :] + T0)
-                * (
-                    uw[j, k, :]
-                    * (ps[j + 1, k] - ps[j - 1, k])
-                    / dx[k]
-                    / 2.0
-                    + vw[j, k, :]
-                    * (ps[j, k + 1] - ps[j, k - 1])
-                    / dy
-                    / 2.0
+    for j in prange(1, NJ + 1):
+        for k in range(1, NK + 1):
+            for l in range(NL):
+                comp[j, k, l] = (
+                    FKAP
+                    * (tw[j, k, l] + T0)
+                    * (
+                        uw[j, k, l]
+                        * (ps[j + 1, k] - ps[j - 1, k])
+                        / dx[k]
+                        / 2.0
+                        + vw[j, k, l]
+                        * (ps[j, k + 1] - ps[j, k - 1])
+                        / dy
+                        / 2.0
+                    )
                 )
-            )
 
-    comp[1 : NJ + 1, 1 : NK + 1, 0] = (
-        comp[1 : NJ + 1, 1 : NK + 1, 0]
-        - FKAP
-        * (
-            tw[1 : NJ + 1, 1 : NK + 1, 1]
-            + T0
-        )
-        * alp[1]
-        * d[1 : NJ + 1, 1 : NK + 1, 1]
-    )
-    for l in range(1, NL):
-        comp[
-            1 : NJ + 1, 1 : NK + 1, l
-        ] = comp[
-            1 : NJ + 1, 1 : NK + 1, l
-        ] - FKAP * (
-            tw[1 : NJ + 1, 1 : NK + 1, l]
-            + T0
-        ) * (
-            alp[l]
-            * d[1 : NJ + 1, 1 : NK + 1, l]
-            + (alp[l] + alp[l - 1])
-            * dm[1 : NJ + 1, 1 : NK + 1, l - 1]
-            / dsig
-        )
+            comp[j, k, 0] = (
+                comp[j, k, 0]
+                - FKAP
+                * (
+                    tw[j, k, 1]
+                    + T0
+                )
+                * alp[1]
+                * d[j, k, 1]
+            )
+            for l in range(1, NL):
+                comp[j, k, l] = comp[j, k, l] - FKAP * (
+                    tw[j, k, l]
+                    + T0
+                ) * (
+                    alp[l]
+                    * d[j, k, l]
+                    + (alp[l] + alp[l - 1])
+                    * dm[j, k, l - 1]
+                    / dsig
+                )
 
 @njit(parallel=True, fastmath=True)
 def div_vert_advection(NL, vdivu, NJ, NK, dsdt, u, vdivv, v, vdivt, t, dsig):
     #
     # calculation of divergence of vertical advective flow
     #
-    for l in range(0, NL - 1):
-        lp = l + 1
-        lm = l - 1
-        if lp > NL:
-            lp = NL
-        if lm < 1:
-            lm = 1
-        vdivu[1 : NJ + 1, 1 : NK + 1, l] = (
-            dsdt[1 : NJ + 1, 1 : NK + 1, l]
-            * (
-                u[1 : NJ + 1, 1 : NK + 1, lp]
-                + u[1 : NJ + 1, 1 : NK + 1, l]
-            )
-            / 2.0
-            - dsdt[1 : NJ + 1, 1 : NK + 1, l - 1]
-            * (
-                u[1 : NJ + 1, 1 : NK + 1, l]
-                + u[1 : NJ + 1, 1 : NK + 1, lm]
-            )
-            / 2.0
-        ) / dsig
-        vdivv[1 : NJ + 1, 1 : NK + 1, l] = (
-            dsdt[1 : NJ + 1, 1 : NK + 1, l]
-            * (
-                v[1 : NJ + 1, 1 : NK + 1, lp]
-                + v[1 : NJ + 1, 1 : NK + 1, l]
-            )
-            / 2.0
-            - dsdt[1 : NJ + 1, 1 : NK + 1, l - 1]
-            * (
-                v[1 : NJ + 1, 1 : NK + 1, l]
-                + v[1 : NJ + 1, 1 : NK + 1, lm]
-            )
-            / 2.0
-        ) / dsig
-        vdivt[1 : NJ + 1, 1 : NK + 1, l] = (
-            dsdt[1 : NJ + 1, 1 : NK + 1, l]
-            * (
-                t[1 : NJ + 1, 1 : NK + 1, lp]
-                + t[1 : NJ + 1, 1 : NK + 1, l]
-            )
-            / 2.0
-            - dsdt[1 : NJ + 1, 1 : NK + 1, l - 1]
-            * (
-                t[1 : NJ + 1, 1 : NK + 1, l]
-                + t[1 : NJ + 1, 1 : NK + 1, lm]
-            )
-            / 2.0
-        ) / dsig
+    for j in prange(1, NJ + 1):
+        for k in range(1, NK + 1):
+            for l in range(0, NL - 1):
+                lp = l + 1
+                lm = l - 1
+                if lp > NL:
+                    lp = NL
+                if lm < 1:
+                    lm = 1
+                # dsdt index of the level above; for l = 0 this is
+                # dsdt[..., -1] (Python's wrap-around to NL - 1), kept from
+                # the original slice-based code
+                la = l - 1 if l > 0 else NL - 1
+                vdivu[j, k, l] = (
+                    dsdt[j, k, l]
+                    * (
+                        u[j, k, lp]
+                        + u[j, k, l]
+                    )
+                    / 2.0
+                    - dsdt[j, k, la]
+                    * (
+                        u[j, k, l]
+                        + u[j, k, lm]
+                    )
+                    / 2.0
+                ) / dsig
+                vdivv[j, k, l] = (
+                    dsdt[j, k, l]
+                    * (
+                        v[j, k, lp]
+                        + v[j, k, l]
+                    )
+                    / 2.0
+                    - dsdt[j, k, la]
+                    * (
+                        v[j, k, l]
+                        + v[j, k, lm]
+                    )
+                    / 2.0
+                ) / dsig
+                vdivt[j, k, l] = (
+                    dsdt[j, k, l]
+                    * (
+                        t[j, k, lp]
+                        + t[j, k, l]
+                    )
+                    / 2.0
+                    - dsdt[j, k, la]
+                    * (
+                        t[j, k, l]
+                        + t[j, k, lm]
+                    )
+                    / 2.0
+                ) / dsig
 
 @njit(parallel=True, fastmath=True)
 def summarize_trends(NK, NJ, ut, acx, apx, du, vdivu, diffu, vt, acy, apy, dv, vdivv, diffv, tt, dvt, comp, vdivt, difft, pst, dm, NL):
     #
     # summarize trends
     #
-    for k in range(1, NK + 1):
-        for j in range(1, NJ + 1):
-            ut[j, k, :] = (
-                acx[j, k, :]
-                + apx[j, k, :]
-                - du[j, k, :]
-                - vdivu[j, k, :]
-                + diffu[j, k, :]
-            )
-            vt[j, k, :] = (
-                acy[j, k, :]
-                + apy[j, k, :]
-                - dv[j, k, :]
-                - vdivv[j, k, :]
-                + diffv[j, k, :]
-            )
-            tt[j, k, :] = (
-                -dvt[j, k, :]
-                + comp[j, k, :]
-                - vdivt[j, k, :]
-                + difft[j, k, :]
-            )
+    for j in prange(1, NJ + 1):
+        for k in range(1, NK + 1):
+            for l in range(NL):
+                ut[j, k, l] = (
+                    acx[j, k, l]
+                    + apx[j, k, l]
+                    - du[j, k, l]
+                    - vdivu[j, k, l]
+                    + diffu[j, k, l]
+                )
+                vt[j, k, l] = (
+                    acy[j, k, l]
+                    + apy[j, k, l]
+                    - dv[j, k, l]
+                    - vdivv[j, k, l]
+                    + diffv[j, k, l]
+                )
+                tt[j, k, l] = (
+                    -dvt[j, k, l]
+                    + comp[j, k, l]
+                    - vdivt[j, k, l]
+                    + difft[j, k, l]
+                )
             pst[j, k] = -dm[j, k, NL - 1]
 
 
