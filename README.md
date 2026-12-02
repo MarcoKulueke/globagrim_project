@@ -38,6 +38,13 @@ pip install git+https://github.com/MarcoKulueke/globagrim_project.git#egg=globag
 ```
 ---
 
+## Tutorial
+
+New to the model? [tutorial.ipynb](tutorial.ipynb) walks you through running
+it, plotting and analysing the output, choosing the grid and time step, and
+the three experiments. Open it with `uv run --extra dev jupyter lab tutorial.ipynb`
+(after `uv sync --extra dev`).
+
 ## Example Usage
 
 A minimal end-to-end example - run the model, then plot a field from the result:

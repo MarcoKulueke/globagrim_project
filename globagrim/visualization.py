@@ -2,10 +2,23 @@ import cartopy.crs as ccrs
 from cartopy.util import add_cyclic_point
 import matplotlib.pyplot as plt
 import numpy as np
+import warnings
 import xarray as xr
 
 
 def plot(var_name, time_step, center, min_max, save):
+    with warnings.catch_warnings():
+        # cartopy's coastline geometry makes shapely emit a harmless
+        # "invalid value encountered in create_collection" warning on every
+        # plot; hide it so it doesn't look like a problem with the model
+        warnings.filterwarnings(
+            "ignore", category=RuntimeWarning, module="shapely",
+            message="invalid value encountered",
+        )
+        _plot(var_name, time_step, center, min_max, save)
+
+
+def _plot(var_name, time_step, center, min_max, save):
     from .variables import global_const
     from .output import is_zarr
 
