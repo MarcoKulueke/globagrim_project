@@ -225,3 +225,83 @@ def test_unknown_experiment_is_rejected():
 
     with pytest.raises(ValueError, match="no experiment IEXP=7"):
         model.run(IEXP=7)
+
+
+def test_diffusion_laplacian_matches_analytic_result():
+    # The diffusion term is FKD * laplacian; for the field sin(latitude) the
+    # spherical laplacian is exactly -2 / a^2 * sin(latitude).
+    import numpy as np
+
+    from globagrim import grid, trend
+    from globagrim.boundary_conditions import _apply
+    from globagrim.variables import global_array as ga
+    from globagrim.variables import global_const as gc
+    from globagrim.variables import global_int as gi
+
+    saved = (gc.NJ, gc.NK, gc.NL, gc.LDIFF, gc.FKD)
+    try:
+        gc.NJ, gc.NK, gc.NL = 72, 36, 1
+        ga.reset()
+        gi.reset()
+        grid.grid()
+        field = np.sin(ga.phi)[None, :] * np.ones((gc.NJ + 2, 1))
+        ga.t[:, :, 0] = gc.PS0 * field  # mass-weighted, with ps = 0
+        _apply(gc.NJ, gc.NK, ga.ps, ga.phis, ga.u, ga.v, ga.t)
+        ga.ta[:] = ga.t
+        gc.LDIFF, gc.FKD = True, 1.0
+        trend.trend()
+        inner = (slice(1, gc.NJ + 1), slice(1, gc.NK + 1), 0)
+        got = ga.difft[inner] / gc.PS0
+        exact = -2.0 / gc.RE**2 * field[inner[:2]]
+        assert np.abs(got - exact).max() < 0.01 * np.abs(exact).max()
+    finally:
+        gc.NJ, gc.NK, gc.NL, gc.LDIFF, gc.FKD = saved
+
+
+def test_diffusion_and_filter_are_off_by_default_and_change_results(tmp_path):
+    import numpy as np
+    import xarray as xr
+
+    from globagrim.variables import global_const
+
+    assert global_const.LDIFF is False and global_const.LFIL is False
+    runs = {
+        "plain": dict(),
+        "diff": dict(LDIFF=True),
+        "fil": dict(LFIL=True),
+    }
+    psg = {}
+    for name, switches in runs.items():
+        out = tmp_path / f"{name}.nc"
+        settings = dict(LDIFF=False, LFIL=False)
+        settings.update(switches)
+        model.run(
+            NJ=36, NK=18, TF=2, DT="auto", IEXP=1, INT=1, OUT=str(out), **settings
+        )
+        with xr.open_dataset(out) as ds:
+            psg[name] = ds["PSG"].values
+    assert not np.array_equal(psg["plain"], psg["diff"])
+    assert not np.array_equal(psg["plain"], psg["fil"])
+    model.run(LDIFF=False, LFIL=False, TF=0.0, OUT=str(tmp_path / "reset.nc"))
+
+
+def test_diffusion_lowers_auto_time_step_on_fine_grids():
+    from globagrim.stability import auto_dt, diffusion_dt_limit, max_stable_dt
+
+    # on the default grid the wave (CFL) limit is the stricter one ...
+    assert diffusion_dt_limit(144, 72, 2e5) > max_stable_dt(144, 72)
+    assert auto_dt(144, 72, 2e5) == auto_dt(144, 72) == 15.0
+    # ... on the 1.25 degree grid the diffusion limit is
+    assert diffusion_dt_limit(288, 144, 2e5) < max_stable_dt(288, 144)
+    assert auto_dt(288, 144, 2e5) < auto_dt(288, 144)
+
+
+def test_invalid_switch_values_are_rejected():
+    import pytest
+
+    with pytest.raises(ValueError, match="LDIFF must be True or False"):
+        model.run(LDIFF="yes")
+    with pytest.raises(ValueError, match="FKD must be a positive number"):
+        model.run(FKD=-1)
+    with pytest.raises(ValueError, match="NTFIL must be a non-negative number"):
+        model.run(NTFIL=-2)

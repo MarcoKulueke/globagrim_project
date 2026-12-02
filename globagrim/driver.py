@@ -42,7 +42,7 @@ def _state_is_valid(ps, u, v, t, PS0, max_wind):
     return bad == 0
 
 
-def resolve_time_step(DT_setting, NJ, NK):
+def resolve_time_step(DT_setting, NJ, NK, FKD=None):
     """Turn the DT parameter into a time step in seconds.
 
     ``"auto"`` picks a stable time step for the grid. A number is used as
@@ -51,19 +51,31 @@ def resolve_time_step(DT_setting, NJ, NK):
     import warnings
     from . import stability
 
-    limit = stability.max_stable_dt(NJ, NK)
+    limit = stability.max_stable_dt(NJ, NK, FKD)
     if isinstance(DT_setting, str) and DT_setting.lower() == "auto":
-        return stability.auto_dt(NJ, NK)
+        return stability.auto_dt(NJ, NK, FKD)
     DT = float(DT_setting)
     if DT > limit:
         warnings.warn(
             f"The time step DT={DT:g} s is larger than the estimated stability "
-            f"limit of about {limit:.0f} s for this {NJ} x {NK} grid, so the "
+            f"limit of about {limit:.0f} s for this {NJ} x {NK} grid"
+            f"{' with diffusion' if FKD else ''}, so the "
             f"model will probably become unstable. Use DT='auto' to let the "
             f"model choose a stable time step, or a DT below {limit:.0f} s.",
             stacklevel=4,
         )
     return DT
+
+
+@njit(parallel=True, cache=True)
+def _asselin_filter(cur, new, old, nu):
+    # Robert-Asselin filter of the present time level, in place:
+    #   cur <- cur + nu * (new - 2 * cur + old)
+    a = cur.reshape(cur.size)
+    b = new.reshape(new.size)
+    c = old.reshape(old.size)
+    for i in prange(a.size):
+        a[i] = a[i] + nu * (b[i] - 2.0 * a[i] + c[i])
 
 
 def output_every(output_int, DT):
@@ -96,6 +108,27 @@ def globagrim():
         _step(ga.vn, ga.va, ga.vt, c)
         _step(ga.tn, ga.ta, ga.tt, c)
 
+    def asselin_filter():
+        # The leapfrog scheme has a spurious second solution that flips sign
+        # every time step (the "computational mode"); with nothing to damp
+        # it, the even and odd time steps slowly drift apart. The
+        # Robert-Asselin filter nudges the present state towards the mean
+        # of its neighbours in time, which damps this mode. The filtered
+        # state becomes the past state of the next step.
+        if not global_const.LFIL:
+            return
+        if global_const.NTFIL > 0 and global_int.ti >= global_const.NTFIL * 3600:
+            return
+        nu = global_const.FILC
+        _asselin_filter(ga.ps, ga.psn, ga.psa, nu)
+        _asselin_filter(ga.u, ga.un, ga.ua, nu)
+        _asselin_filter(ga.v, ga.vn, ga.va, nu)
+        _asselin_filter(ga.t, ga.tn, ga.ta, nu)
+        # restore the boundary rows from the filtered interior
+        boundary_conditions._apply(
+            global_const.NJ, global_const.NK, ga.ps, ga.phis, ga.u, ga.v, ga.t
+        )
+
     def rotate_time_levels():
         # past <- present <- future; the arrays are swapped rather than
         # copied, and the old past arrays are reused for the next future
@@ -113,10 +146,11 @@ def globagrim():
     global_array.reset()
     global_int.reset()
 
+    fkd = global_const.FKD if global_const.LDIFF else None
     global_const.DT = resolve_time_step(
-        global_const.DT_setting, global_const.NJ, global_const.NK
+        global_const.DT_setting, global_const.NJ, global_const.NK, fkd
     )
-    dt_limit = stability.max_stable_dt(global_const.NJ, global_const.NK)
+    dt_limit = stability.max_stable_dt(global_const.NJ, global_const.NK, fkd)
 
     nt = init.num_time_steps()
     nout = output_every(global_const.output_int, global_const.DT)
@@ -150,13 +184,24 @@ def globagrim():
                 f"DT='auto' or a DT below {dt_limit:.0f} s."
             )
         else:
+            if global_const.LDIFF:
+                damping = (
+                    f"the diffusion (FKD={global_const.FKD:g} m2/s) was too weak "
+                    f"to damp small-scale disturbances, so they grew until the "
+                    f"run broke down - a larger FKD damps them more strongly"
+                )
+            else:
+                damping = (
+                    "with diffusion switched off, nothing damps small-scale "
+                    "disturbances, so they can grow until the run breaks down - "
+                    "LDIFF=True (with a large enough FKD) damps them"
+                )
             cause = (
                 f"The time step DT={global_const.DT:g} s is within the estimated "
                 f"stability limit of about {dt_limit:.0f} s for this grid, so "
-                f"the time step is probably not the cause: the model has no "
-                f"diffusion or time filter, so small-scale disturbances can grow "
-                f"until the run breaks down (experiment 3, the random wind "
-                f"field, is set up to show exactly this)."
+                f"the time step is probably not the cause: {damping} "
+                f"(experiment 3, the random wind field, is set up to show "
+                f"exactly this)."
             )
         raise stability.ModelInstabilityError(
             f"The model became unstable after {hours:.2f} model hours (time "
@@ -189,6 +234,14 @@ def globagrim():
     #     apply boundary conditions
     #
     boundary_conditions.boundary_conditions()
+    #
+    #     the past time level starts as a copy of the initial state (the
+    #     diffusion term is computed from it)
+    #
+    ga.psa[:, :] = ga.ps
+    ga.ua[:, :, :] = ga.u
+    ga.va[:, :, :] = ga.v
+    ga.ta[:, :, :] = ga.t
     #
     #     calculate trend
     #
@@ -236,6 +289,7 @@ def globagrim():
             #       time step with Leap-Frog
             #
             time_step(2.0 * global_const.DT)
+            asselin_filter()
             rotate_time_levels()
             #
             #       apply boundary conditions

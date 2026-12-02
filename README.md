@@ -81,6 +81,10 @@ writes its output to `OUT` as it integrates - a NetCDF file by default, or a
   - `6` - balanced westerly flow (experiment 2 without the mountain; ideally nothing changes)
 - `INT` Output interval in hours (`0`, the default, writes every time step; other values are rounded to a whole number of time steps)
 - `OUT` Output path, e.g. `"output.nc"` (NetCDF, the default) or `"output.zarr"` (Zarr)
+- `LDIFF` Switch on horizontal diffusion of wind and temperature (default `False`)
+- `FKD` Diffusion coefficient in m²/s (default `2e5`), used if `LDIFF` is on
+- `LFIL` Switch on the Robert-Asselin time filter (default `False`)
+- `NTFIL` Hours from the start during which the filter is applied, if `LFIL` is on (`0`, the default, filters the whole run)
 
 A misspelled parameter name (e.g. `dt=60` instead of `DT=60`) raises an error
 that suggests the right name.
@@ -117,10 +121,34 @@ does become unstable it stops with a `ModelInstabilityError` that explains
 why. The output up to the last stable step is kept, so you can plot how the
 instability started.
 
-A run can also become unstable with a stable time step: the model has no
-diffusion or time filter, so small-scale disturbances can grow until the run
-breaks down. Experiment 3 is set up to show this - its random wind field breaks
-down within about an hour of model time, whatever the time step.
+A run can also become unstable with a stable time step: by default nothing in
+the model damps small-scale disturbances, so they can grow until the run breaks
+down. Experiment 3 is set up to show this - its random wind field breaks down
+within about an hour of model time, whatever the time step.
+
+### Diffusion and time filter
+
+Two optional switches damp numerical noise. Both are off by default, so you can
+compare runs with and without them:
+
+- **Horizontal diffusion** (`LDIFF=True`) smooths wind and temperature with a
+  strength set by `FKD` (in m²/s). The default `FKD=2e5` is gentle - it damps
+  the shortest waves on a 5° grid over about two days. Stronger diffusion damps
+  noise faster but also smooths the real flow, and it lowers the largest stable
+  time step on fine grids (`DT="auto"` takes that into account):
+
+  ```python
+  model.run(NJ=72, NK=36, IEXP=3, TF=24)                         # breaks down within about an hour
+  model.run(NJ=72, NK=36, IEXP=3, TF=24, LDIFF=True, FKD=1e7)    # noise is smoothed away
+  ```
+
+- **Robert-Asselin time filter** (`LFIL=True`) damps the leapfrog scheme's
+  spurious *computational mode*, in which even and odd time steps drift apart.
+  `NTFIL` limits it to the first hours of a run (`0` = whole run).
+
+Neither switch keeps experiment 2 stable for long: it breaks down after about
+16 hours (about 28 hours with `FKD=3e6`), starting at the top model level near
+the mountain - a problem of the model's upper boundary, not of grid-scale noise.
 
 ### Visualizing the results
 

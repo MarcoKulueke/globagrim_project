@@ -10,6 +10,13 @@ circles of longitude converge, so they set the limit:
 
 Halving the grid spacing therefore also halves the largest stable time
 step - and makes the model about eight times as expensive to run.
+
+Horizontal diffusion (``LDIFF``) brings a second limit: in one time step,
+diffusion must not smooth over more than about one grid cell. Its limit
+shrinks with the *square* of the grid spacing, so on fine grids it becomes
+the stricter one:
+
+    DT  <  1 / (4 * FKD * (1 / dx_min**2 + 1 / dy**2))
 """
 import numpy as np
 
@@ -44,19 +51,39 @@ def min_grid_spacing(NJ, NK):
     return min(dx_min, dy)
 
 
-def max_stable_dt(NJ, NK):
-    """Estimated largest stable time step for this grid, in seconds."""
-    return min_grid_spacing(NJ, NK) / MAX_SIGNAL_SPEED
+def diffusion_dt_limit(NJ, NK, FKD):
+    """Largest stable time step for horizontal diffusion, in seconds.
+
+    The diffusion term is taken from the previous time level, so over the
+    leapfrog step of 2 * DT it acts like a forward (Euler) step, which is
+    stable for 2 * DT * FKD * (4 / dx**2 + 4 / dy**2) <= 2.
+    """
+    dphi = np.pi / NK
+    dx_min = global_const.RE * np.cos(-np.pi / 2 + 0.5 * dphi) * 2 * np.pi / NJ
+    dy = global_const.RE * dphi
+    return 1.0 / (4.0 * FKD * (1.0 / dx_min**2 + 1.0 / dy**2))
 
 
-def auto_dt(NJ, NK):
+def max_stable_dt(NJ, NK, FKD=None):
+    """Estimated largest stable time step for this grid, in seconds.
+
+    With a diffusion coefficient ``FKD`` (diffusion switched on), the
+    diffusion limit is taken into account too.
+    """
+    limit = min_grid_spacing(NJ, NK) / MAX_SIGNAL_SPEED
+    if FKD:
+        limit = min(limit, diffusion_dt_limit(NJ, NK, FKD))
+    return limit
+
+
+def auto_dt(NJ, NK, FKD=None):
     """Time step chosen for this grid when ``DT="auto"``, in seconds.
 
     The largest value of :data:`NICE_TIME_STEPS` below
     ``SAFETY_FACTOR * max_stable_dt``; for grids so fine that this is under
     a second, the unrounded value.
     """
-    target = SAFETY_FACTOR * max_stable_dt(NJ, NK)
+    target = SAFETY_FACTOR * max_stable_dt(NJ, NK, FKD)
     nice = [dt for dt in NICE_TIME_STEPS if dt <= target]
     return float(nice[-1]) if nice else target
 

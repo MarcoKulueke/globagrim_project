@@ -415,9 +415,68 @@ def summarize_trends(NK, NJ, ut, acx, apx, du, vdivu, diffu, vt, acy, apy, dv, v
             pst[j, k] = -dm[j, k, NL - 1]
 
 
+@njit(fastmath=True)
+def _laplacian(X, ps, PS0, j, k, l, inv_dx2, inv_dy2, cs_k, cs_north, cs_south):
+    # spherical Laplacian of the true (not mass-weighted) field X / psg at
+    # grid point (j, k, l):
+    #   1 / (a cos(phi))^2 d2x/dlambda2 + 1 / (a^2 cos(phi)) d/dphi(cos(phi) dx/dphi)
+    # cs_north/cs_south are cos(latitude) half a grid row north/south; at a
+    # pole that is 0, so nothing diffuses across the pole
+    x = X[j, k, l] / (ps[j, k] + PS0)
+    x_e = X[j + 1, k, l] / (ps[j + 1, k] + PS0)
+    x_w = X[j - 1, k, l] / (ps[j - 1, k] + PS0)
+    x_n = X[j, k + 1, l] / (ps[j, k + 1] + PS0)
+    x_s = X[j, k - 1, l] / (ps[j, k - 1] + PS0)
+    return (x_e - 2.0 * x + x_w) * inv_dx2 + (
+        cs_north * (x_n - x) - cs_south * (x - x_s)
+    ) * inv_dy2 / cs_k
+
+
+@njit(parallel=True, fastmath=True)
+def horizontal_diffusion(NK, NJ, NL, diffu, diffv, difft, ua, va, ta, psa, PS0, FKD, dx, dy, cs, cs_half):
+    #
+    # horizontal diffusion of wind and temperature (only if LDIFF is set):
+    # FKD * laplacian of the true field, mass-weighted again
+    #
+    # It is computed from the previous time level (ua, va, ta, psa):
+    # diffusion evaluated at the centre time level of the leapfrog scheme
+    # is unconditionally unstable, while the lagged form is stable as long
+    # as the time step is below the diffusion limit (see stability.py).
+    #
+    for j in prange(1, NJ + 1):
+        for k in range(1, NK + 1):
+            p = psa[j, k] + PS0
+            inv_dx2 = 1.0 / (dx[k] * dx[k])
+            inv_dy2 = 1.0 / (dy * dy)
+            cs_k = cs[k]
+            cs_north = cs_half[k + 1]
+            cs_south = cs_half[k]
+            for l in range(NL):
+                diffu[j, k, l] = p * FKD * _laplacian(
+                    ua, psa, PS0, j, k, l, inv_dx2, inv_dy2, cs_k, cs_north, cs_south
+                )
+                diffv[j, k, l] = p * FKD * _laplacian(
+                    va, psa, PS0, j, k, l, inv_dx2, inv_dy2, cs_k, cs_north, cs_south
+                )
+                difft[j, k, l] = p * FKD * _laplacian(
+                    ta, psa, PS0, j, k, l, inv_dx2, inv_dy2, cs_k, cs_north, cs_south
+                )
+
+
 #############################################################
 
 def trend():
+    if global_const.LDIFF:
+        # cos(latitude) on the half rows between grid rows k-1 and k,
+        # k = 0 .. NK + 1; the outermost half rows are the poles
+        import numpy as np
+
+        dphi = global_int.dy / global_const.RE
+        phi_half = global_array.phi[1] - 0.5 * dphi + dphi * (np.arange(global_const.NK + 2) - 1)
+        cs_half = np.cos(phi_half)
+        cs_half[1] = 0.0  # south pole
+        cs_half[global_const.NK + 1] = 0.0  # north pole
+        horizontal_diffusion(global_const.NK, global_const.NJ, global_const.NL, global_array.diffu, global_array.diffv, global_array.difft, global_array.ua, global_array.va, global_array.ta, global_array.psa, global_const.PS0, global_const.FKD, global_array.dx, global_int.dy, global_array.cs, cs_half)
     true_wind_and_abs_ps(global_const.NK, global_const.NJ, global_array.psg, global_array.ps, global_const.PS0, global_array.uw, global_array.u, global_array.vw, global_array.v, global_array.tw, global_array.t)
     geopential(global_array.gp, global_const.NL, global_array.phis, global_const.RD, global_array.tw, global_array.alp)
     zonal_pressure_gradient_force(global_const.NK, global_const.NJ, global_array.apx, global_const.RD, global_array.tw, global_const.T0, global_array.ps, global_array.dx, global_array.psg, global_array.gp)

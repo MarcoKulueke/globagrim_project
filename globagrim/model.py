@@ -3,7 +3,10 @@ import difflib
 from .constants import global_const
 from . import driver
 
-RUN_PARAMETERS = ("NJ", "NK", "NL", "TF", "DT", "IEXP", "INT", "OUT")
+RUN_PARAMETERS = (
+    "NJ", "NK", "NL", "TF", "DT", "IEXP", "INT", "OUT",
+    "LDIFF", "FKD", "LFIL", "NTFIL",
+)
 PLOT_PARAMETERS = ("var_name", "out_step", "center", "min_max", "save")
 
 
@@ -56,6 +59,18 @@ def run(**kwargs):
         are rounded to the nearest one.
     :param str OUT: Output path. A path ending in ``.zarr`` writes a Zarr
         store; any other path writes a NetCDF file.
+    :param bool LDIFF: Switch on horizontal diffusion of wind and
+        temperature (default ``False``). It damps small-scale noise, so runs
+        stay stable for longer, but it also smooths the real flow.
+    :param float FKD: Diffusion coefficient in m²/s (default ``2e5``), used
+        if ``LDIFF`` is on. Larger values smooth more - and lower the
+        largest stable time step on fine grids.
+    :param bool LFIL: Switch on the Robert-Asselin time filter (default
+        ``False``), which damps the leapfrog scheme's spurious
+        "computational mode".
+    :param float NTFIL: Hours from the start during which the filter is
+        applied, if ``LFIL`` is on; ``0`` (the default) filters the whole
+        run.
     :raises TypeError: for a parameter name not listed above.
     """
     _check_parameters(kwargs, RUN_PARAMETERS, "run")
@@ -82,6 +97,18 @@ def run(**kwargs):
     global_const.output_int = kwargs.get("INT", global_const.output_int)
 
     global_const.output_path = kwargs.get("OUT", global_const.output_path)
+
+    for name in ("LDIFF", "LFIL"):
+        value = kwargs.get(name, getattr(global_const, name))
+        if not isinstance(value, bool):
+            raise ValueError(f"{name} must be True or False, not {value!r}.")
+        setattr(global_const, name, value)
+    for name, allow_zero in (("FKD", False), ("NTFIL", True)):
+        value = kwargs.get(name, getattr(global_const, name))
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or (value == 0 and not allow_zero):
+            kind = "a non-negative" if allow_zero else "a positive"
+            raise ValueError(f"{name} must be {kind} number, not {value!r}.")
+        setattr(global_const, name, float(value))
 
     driver.globagrim()
 
