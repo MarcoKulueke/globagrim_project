@@ -14,8 +14,12 @@ from numba import njit, prange # type: ignore
 # parallelizes every array expression on its own, so a slice expression
 # inside the j/k loops would start the thread pool and allocate temporaries
 # once per grid point.
+#
+# cache=True stores the compiled kernels on disk (in __pycache__), so only
+# the first run after installing or changing this file pays the ~10 s of
+# compilation, not every new Python session.
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def true_wind_and_abs_ps(NK, NJ, psg, ps, PS0, uw, u, vw, v, tw, t):
     #
     # calculation of true wind component and absolute surface pressure
@@ -29,7 +33,7 @@ def true_wind_and_abs_ps(NK, NJ, psg, ps, PS0, uw, u, vw, v, tw, t):
                 vw[j, k, l] = v[j, k, l] / psg[j, k]
                 tw[j, k, l] = t[j, k, l] / psg[j, k]
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def geopential(gp, NL, phis, RD, tw, alp):
     #
     # calculation of geopotential with hydrostatic equation
@@ -50,7 +54,7 @@ def geopential(gp, NL, phis, RD, tw, alp):
                     * alp[l]
                 )
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def zonal_pressure_gradient_force(NK, NJ, apx, RD, tw, T0, ps, dx, psg, gp):
     #
     # zonal pressure gradient force
@@ -71,7 +75,7 @@ def zonal_pressure_gradient_force(NK, NJ, apx, RD, tw, T0, ps, dx, psg, gp):
                     / 2.0
                 )
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def meridional_pressure_gradient_force(NK, NJ, apy, RD, tw, T0, ps, dy, psg, gp):
     #
     # meridional pressure gradient force
@@ -92,7 +96,7 @@ def meridional_pressure_gradient_force(NK, NJ, apy, RD, tw, T0, ps, dy, psg, gp)
                     / 2.0
                 )
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def corioles_and_centrifugal_force(NK, NJ, acx, f, uw, sn, cs, RE, v, acy, u):
     #
     # coriolis and centrifugal force
@@ -119,7 +123,7 @@ def corioles_and_centrifugal_force(NK, NJ, acx, f, uw, sn, cs, RE, v, acy, u):
                     * u[j, k, l]
                 )
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def div_zonal_impulse(NK, NJ, du, u, uw, dx, v, cs, dy):
     #
     # zonal divergence of momentum
@@ -154,7 +158,7 @@ def div_zonal_impulse(NK, NJ, du, u, uw, dx, v, cs, dy):
                     / cs[k]
                 )
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def div_meridional_impulse(NK, NJ, dv, u, vw, dx, v, cs, dy):
     #
     # meridional divergence of momentum
@@ -189,7 +193,7 @@ def div_meridional_impulse(NK, NJ, dv, u, vw, dx, v, cs, dy):
                     / cs[k]
                 )
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def div_temperature_flow(NK, NJ, dvt, u, tw, dx, v, cs, dy):
     #
     # divergence of temperature flow
@@ -224,7 +228,7 @@ def div_temperature_flow(NK, NJ, dvt, u, tw, dx, v, cs, dy):
                     / cs[k]
                 )
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def div_weighted_wind(NK, NJ, d, u, dx, v, cs, dy):
     #
     # divergence of mass-wighted wind
@@ -246,7 +250,7 @@ def div_weighted_wind(NK, NJ, d, u, dx, v, cs, dy):
                     / 2.0
                 )
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def sigma_flow(dm, d, dsig, NL):
     #
     # divergence of mass flow between SIGMA=0 and SIGMA=SIGMA[l]
@@ -259,7 +263,7 @@ def sigma_flow(dm, d, dsig, NL):
                     dm[j, k, l - 1] + d[j, k, l] * dsig
                 )
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def vert_speed_sigma(NL, dsdt, NJ, NK, sigma, psg, dm):
     #
     # calculation of vertial velocity in SIGMA system
@@ -278,7 +282,7 @@ def vert_speed_sigma(NL, dsdt, NJ, NK, sigma, psg, dm):
                     / psg[j, k]
                 )
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def adiabatic_heating(NK, NJ, comp, FKAP, tw, T0, uw, ps, dx, vw, dy, alp, d, NL, dm, dsig):
     #
     # calculation of adiabatic compression heat
@@ -323,7 +327,7 @@ def adiabatic_heating(NK, NJ, comp, FKAP, tw, T0, uw, ps, dx, vw, dy, alp, d, NL
                     / dsig
                 )
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def div_vert_advection(NL, vdivu, NJ, NK, dsdt, u, vdivv, v, vdivt, t, dsig):
     #
     # calculation of divergence of vertical advective flow
@@ -384,7 +388,7 @@ def div_vert_advection(NL, vdivu, NJ, NK, dsdt, u, vdivv, v, vdivt, t, dsig):
                     / 2.0
                 ) / dsig
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def summarize_trends(NK, NJ, ut, acx, apx, du, vdivu, diffu, vt, acy, apy, dv, vdivv, diffv, tt, dvt, comp, vdivt, difft, pst, dm, NL):
     #
     # summarize trends
@@ -415,7 +419,7 @@ def summarize_trends(NK, NJ, ut, acx, apx, du, vdivu, diffu, vt, acy, apy, dv, v
             pst[j, k] = -dm[j, k, NL - 1]
 
 
-@njit(fastmath=True)
+@njit(fastmath=True, cache=True)
 def _laplacian(X, ps, PS0, j, k, l, inv_dx2, inv_dy2, cs_k, cs_north, cs_south):
     # spherical Laplacian of the true (not mass-weighted) field X / psg at
     # grid point (j, k, l):
@@ -432,7 +436,7 @@ def _laplacian(X, ps, PS0, j, k, l, inv_dx2, inv_dy2, cs_k, cs_north, cs_south):
     ) * inv_dy2 / cs_k
 
 
-@njit(parallel=True, fastmath=True)
+@njit(parallel=True, fastmath=True, cache=True)
 def horizontal_diffusion(NK, NJ, NL, diffu, diffv, difft, ua, va, ta, psa, PS0, FKD, dx, dy, cs, cs_half):
     #
     # horizontal diffusion of wind and temperature (only if LDIFF is set):

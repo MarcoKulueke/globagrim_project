@@ -305,3 +305,35 @@ def test_invalid_switch_values_are_rejected():
         model.run(FKD=-1)
     with pytest.raises(ValueError, match="NTFIL must be a non-negative number"):
         model.run(NTFIL=-2)
+
+
+def test_usable_cpus_respects_container_limits(monkeypatch):
+    # A container limited to 2 CPUs by a cgroup quota, on a 64-CPU machine,
+    # should run 2 threads, not 64.
+    import builtins
+    import io
+    import os
+
+    import globagrim
+
+    files = {"/sys/fs/cgroup/cpu.max": "200000 100000\n"}
+    real_open = builtins.open
+
+    def fake_open(path, *args, **kwargs):
+        if path in files:
+            return io.StringIO(files[path])
+        if str(path).startswith("/sys/fs/cgroup"):
+            raise FileNotFoundError(path)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", fake_open)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: set(range(64)), raising=False)
+    assert globagrim._usable_cpus() == 2
+
+    files["/sys/fs/cgroup/cpu.max"] = "max 100000\n"  # no quota
+    assert globagrim._usable_cpus() == 64
+
+    files.clear()  # cgroup v1, quota of half a CPU
+    files["/sys/fs/cgroup/cpu/cpu.cfs_quota_us"] = "50000\n"
+    files["/sys/fs/cgroup/cpu/cpu.cfs_period_us"] = "100000\n"
+    assert globagrim._usable_cpus() == 1
