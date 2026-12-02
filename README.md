@@ -69,7 +69,7 @@ writes its output to `OUT` as it integrates - a NetCDF file by default, or a
   - `1` - low pressure system over the Pacific
   - `2` - flow over an isolated mountain in North America
   - `3` - random wind field
-- `INT` Output interval in hours (`0`, the default, writes every time step)
+- `INT` Output interval in hours (`0`, the default, writes every time step; other values are rounded to a whole number of time steps)
 - `OUT` Output path, e.g. `"output.nc"` (NetCDF, the default) or `"output.zarr"` (Zarr)
 
 ### Visualizing the results

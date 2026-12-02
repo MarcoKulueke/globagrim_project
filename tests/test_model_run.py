@@ -74,3 +74,38 @@ def test_plot_reads_zarr_output(tmp_path):
     model.plot(var_name="T", save=str(png))
 
     assert png.exists()
+
+
+def test_output_interval_rounds_to_whole_time_steps(tmp_path):
+    # Regression test: an output interval that is not a whole number of
+    # time steps (here 72 s with DT=25 s) used to never write after the
+    # initial state, because the step test used a float modulo.
+    from globagrim.driver import output_every
+
+    assert output_every(0, 15.0) == 1
+    assert output_every(0.1, 30.0) == 12
+    assert output_every(0.02, 25.0) == 3
+    assert output_every(0.001, 15.0) == 1
+
+    out = tmp_path / "int.nc"
+    model.run(NJ=18, NK=9, TF=0.1, DT=25.0, INT=0.02, OUT=str(out))
+    with Dataset(out) as ds:
+        # initial state + every 3rd of the 14 time steps
+        assert ds.dimensions["time"].size == 1 + 14 // 3
+
+    # INT persists across model.run() calls; restore the default for the
+    # tests that follow
+    from globagrim.variables import global_const
+
+    global_const.output_int = 0
+
+
+def test_run_keeps_output_interval_across_calls(tmp_path):
+    # Regression test: INT was reset to 0 on every call that omitted it,
+    # unlike every other model.run() parameter.
+    from globagrim.variables import global_const
+
+    model.run(NJ=18, NK=9, TF=0.0, INT=0.5, OUT=str(tmp_path / "a.nc"))
+    model.run(OUT=str(tmp_path / "b.nc"))
+    assert global_const.output_int == 0.5
+    model.run(INT=0, OUT=str(tmp_path / "c.nc"))

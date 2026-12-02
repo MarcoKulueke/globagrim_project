@@ -3,6 +3,7 @@ import netCDF4
 from netCDF4 import Dataset
 from datetime import datetime
 import os
+from numba import njit  # type: ignore
 
 from .variables import global_const, global_str, global_int, global_array
 
@@ -128,29 +129,29 @@ def _surface_elevation():
     ).astype("f4")
 
 
-def _level_field(field):
-    # model arrays are (lon, lat, level); output is (level, lat, lon)
-    return np.moveaxis(
-        field[1 : global_const.NJ + 1, 1 : global_const.NK + 1, :],
-        [0, 1, 2],
-        [2, 1, 0],
-    )
+@njit(cache=True)
+def _to_output_order(field, offset, scale):
+    # model arrays are (lon, lat, level) with one boundary row on each side;
+    # output is float32 (level, lat, lon) without the boundary rows
+    nj = field.shape[0] - 2
+    nk = field.shape[1] - 2
+    nl = field.shape[2]
+    out = np.empty((nl, nk, nj), dtype=np.float32)
+    for l in range(nl):
+        for k in range(nk):
+            for j in range(nj):
+                out[l, k, j] = (field[j + 1, k + 1, l] + offset) / scale
+    return out
 
 
 def _current_fields():
     """Time-dependent output fields at the current model time step."""
+    psg = global_array.psg[:, :, np.newaxis]
     return {
-        "PSG": (
-            np.swapaxes(
-                global_array.psg[1 : global_const.NJ + 1, 1 : global_const.NK + 1],
-                0,
-                1,
-            )
-            / 100
-        ).astype("f4"),
-        "T": (_level_field(global_array.tw) + global_const.T0).astype("f4"),
-        "U": _level_field(global_array.uw).astype("f4"),
-        "V": _level_field(global_array.vw).astype("f4"),
+        "PSG": _to_output_order(psg, 0.0, 100.0)[0],  # Pa -> hPa
+        "T": _to_output_order(global_array.tw, global_const.T0, 1.0),
+        "U": _to_output_order(global_array.uw, 0.0, 1.0),
+        "V": _to_output_order(global_array.vw, 0.0, 1.0),
     }
 
 
@@ -160,7 +161,7 @@ def _current_fields():
 
 
 def _init_netcdf():
-    global out, nc_vars
+    global out, nc_vars, nc_start_time
 
     out = Dataset(global_const.output_path, "w")
 
@@ -182,7 +183,8 @@ def _init_netcdf():
 
     nc_vars["lon"][:] = _lon()
     nc_vars["lat"][:] = _lat()
-    nc_vars["time"][0] = _start_time()
+    nc_start_time = _start_time()
+    nc_vars["time"][0] = nc_start_time
 
     out.setncatts(GLOBAL_ATTRS)
 
@@ -192,7 +194,7 @@ def _fill_netcdf():
     if n == 0:
         nc_vars["SE"][:, :] = _surface_elevation()
 
-    nc_vars["time"][n] = global_int.ti + nc_vars["time"][0]
+    nc_vars["time"][n] = global_int.ti + nc_start_time
 
     for name, values in _current_fields().items():
         nc_vars[name][n, ...] = values
@@ -207,70 +209,116 @@ def _close_netcdf():
 # ---------------------------------------------------------------------------
 
 
-def _init_zarr():
-    global zarr_group
+# Target size of one Zarr chunk of a time-dependent field. Output steps are
+# collected in memory until a chunk is full and then written in one call:
+# zarr-python's per-write overhead (async dispatch, one chunk file each) is
+# far larger than the cost of compressing and storing the data itself.
+ZARR_CHUNK_BYTES = 8 * 2**20
+
+
+def _init_zarr(n_out):
+    global zarr_arrays, zarr_n_out, zarr_buffer, zarr_block_start, zarr_steps
     # the store is created on the first fill_output() call, once the initial
-    # fields are known; later output steps are appended along `time`
-    zarr_group = None
+    # fields are known; later output steps are written along `time`
+    zarr_arrays = None
+    zarr_n_out = n_out
+    zarr_buffer = None
+    zarr_block_start = 0
+    zarr_steps = 1
+
+
+def _flush_zarr(count):
+    # write the first `count` buffered steps, starting at zarr_block_start
+    global zarr_block_start
+    if count == 0:
+        return
+    end = zarr_block_start + count
+    for name, arr in zarr_arrays.items():
+        if end > arr.shape[0]:
+            # more output steps than announced to init_output(): grow
+            arr.resize((end,) + arr.shape[1:])
+        arr[zarr_block_start:end, ...] = zarr_buffer[name][:count]
+    zarr_block_start = end
 
 
 def _fill_zarr():
-    global zarr_group
+    global zarr_arrays, zarr_buffer, zarr_steps
     import xarray as xr
     import zarr
 
     n = global_int.ntout
-    t = global_int.ti + _start_time()
-    fields = _current_fields()
+    values = _current_fields()
+    values["time"] = global_int.ti + _start_time()
 
     if n == 0:
+        # output steps per chunk: about ZARR_CHUNK_BYTES per chunk of the
+        # largest field, but no more than the run will write
+        step_bytes = values["T"].nbytes
+        zarr_steps = max(1, ZARR_CHUNK_BYTES // step_bytes)
+        if zarr_n_out is not None:
+            zarr_steps = max(1, min(zarr_steps, zarr_n_out))
+
         data_vars = {
             "SE": (VAR_DIMS["SE"], _surface_elevation(), VAR_ATTRS["SE"]),
         }
         for name in TIME_VARS:
-            data_vars[name] = (VAR_DIMS[name], fields[name][np.newaxis], VAR_ATTRS[name])
+            data_vars[name] = (VAR_DIMS[name], values[name][np.newaxis], VAR_ATTRS[name])
         ds = xr.Dataset(
             data_vars,
             coords={
                 "lon": ("lon", _lon(), COORD_ATTRS["lon"]),
                 "lat": ("lat", _lat(), COORD_ATTRS["lat"]),
-                "time": ("time", np.array([t]), COORD_ATTRS["time"]),
+                "time": ("time", np.array([values["time"]]), COORD_ATTRS["time"]),
             },
             attrs=GLOBAL_ATTRS,
         )
-        # one chunk per output step for the time-dependent fields
         encoding = {
-            name: {"chunks": (1,) + fields[name].shape} for name in TIME_VARS
+            name: {"chunks": (zarr_steps,) + values[name].shape} for name in TIME_VARS
         }
         encoding["time"] = {"chunks": (1024,), "_FillValue": None}
         encoding["lon"] = {"_FillValue": None}
         encoding["lat"] = {"_FillValue": None}
-        # metadata is consolidated in close(), after all steps are appended
+        # metadata is consolidated in close(), after all steps are written
         ds.to_zarr(
             global_const.output_path, mode="w", encoding=encoding, consolidated=False
         )
-        zarr_group = zarr.open_group(global_const.output_path, mode="r+")
-        return
+        group = zarr.open_group(global_const.output_path, mode="r+")
+        # keep the array handles: looking them up in the group re-reads
+        # their metadata from disk every time
+        zarr_arrays = {name: group[name] for name in ("time",) + TIME_VARS}
+        if zarr_n_out is not None and zarr_n_out > 1:
+            # size the time axis once for the whole run instead of resizing
+            # (and rewriting the metadata of) every array at every step
+            for arr in zarr_arrays.values():
+                arr.resize((zarr_n_out,) + arr.shape[1:])
+        zarr_buffer = {
+            name: np.empty((zarr_steps,) + np.shape(values[name]), dtype=arr.dtype)
+            for name, arr in zarr_arrays.items()
+        }
 
-    # append one step along the time axis
-    values = dict(fields, time=t)
-    for name in ("time",) + TIME_VARS:
-        arr = zarr_group[name]
-        arr.resize((n + 1,) + arr.shape[1:])
-        arr[n, ...] = values[name]
+    # buffer this step; write the block once it fills a whole chunk (the
+    # first block also rewrites step 0, already stored by to_zarr above)
+    i = n - zarr_block_start
+    for name, buf in zarr_buffer.items():
+        buf[i] = values[name]
+    if i + 1 == zarr_steps:
+        _flush_zarr(zarr_steps)
 
 
 def _close_zarr():
-    global zarr_group
+    global zarr_arrays, zarr_buffer
     import warnings
     import zarr
 
+    # write the last, partly filled block
+    _flush_zarr(global_int.ntout + 1 - zarr_block_start)
     with warnings.catch_warnings():
         # Zarr v3 has no consolidated-metadata spec yet; zarr-python and
         # xarray support it anyway and it speeds up opening the store
         warnings.filterwarnings("ignore", message=".*[Cc]onsolidated metadata.*")
         zarr.consolidate_metadata(global_const.output_path)
-    zarr_group = None
+    zarr_arrays = None
+    zarr_buffer = None
 
 
 # ---------------------------------------------------------------------------
@@ -278,10 +326,15 @@ def _close_zarr():
 # ---------------------------------------------------------------------------
 
 
-def init_output():
+def init_output(n_out=None):
+    """Create the output file or store.
+
+    ``n_out`` is the total number of output steps the run will write, if
+    known; the Zarr writer uses it to size the time axis once up front.
+    """
     print("Init: ", os.path.join(os.getcwd(), global_const.output_path))
     if is_zarr(global_const.output_path):
-        _init_zarr()
+        _init_zarr(n_out)
     else:
         _init_netcdf()
 
@@ -289,8 +342,6 @@ def init_output():
 def fill_output():
     if global_int.ntout == 0:
         print("Write initial conditions to output.")
-    else:
-        print("Write to output")
 
     if is_zarr(global_const.output_path):
         _fill_zarr()

@@ -18,7 +18,8 @@ def run(**kwargs):
         ``1`` low pressure system over the Pacific, ``2`` flow over an
         isolated mountain in North America, ``3`` random wind field.
     :param float INT: Output interval in hours; ``0`` (the default) writes
-        every time step.
+        every time step. Intervals that are not a whole number of time steps
+        are rounded to the nearest one.
     :param str OUT: Output path. A path ending in ``.zarr`` writes a Zarr
         store; any other path writes a NetCDF file.
     """
@@ -31,7 +32,7 @@ def run(**kwargs):
     global_const.DT = kwargs.get("DT", global_const.DT)
     global_const.TF = kwargs.get("TF", global_const.TF)
 
-    global_const.output_int = kwargs.get("INT", 0) 
+    global_const.output_int = kwargs.get("INT", global_const.output_int)
 
     global_const.output_path = kwargs.get("OUT", global_const.output_path)
 
