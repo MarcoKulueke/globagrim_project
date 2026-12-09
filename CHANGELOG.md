@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - **Fixed the vertical mass budget** - three index errors left over from the
   original Fortran code (levels 1..NL) in the trend calculation:
@@ -66,4 +66,5 @@ The first stable version.
 ### Known limitations
 - Experiment 2 (flow over a mountain) breaks down after about 16 model hours,
   starting at the top model level - the model has no damping layer at its
-  upper boundary yet.
+  upper boundary yet. (Fixed in 1.1.0: the actual cause was an error in the
+  vertical mass budget, not the missing damping layer.)
