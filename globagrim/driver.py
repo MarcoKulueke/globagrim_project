@@ -208,7 +208,9 @@ def globagrim():
                 f"(experiment 3, the random wind field, is set up to show "
                 f"exactly this)."
             )
-            if not global_const.LSPONGE:
+            # the sponge layer does not help experiment 3, whose noise fills
+            # the whole atmosphere, so the hint would only mislead there
+            if not global_const.LSPONGE and global_const.IEXP != 3:
                 cause += (
                     " Waves can also be reflected at the model top and grow "
                     "there; the sponge layer (LSPONGE=True) absorbs them."
