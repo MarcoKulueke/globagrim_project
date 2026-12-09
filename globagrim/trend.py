@@ -255,10 +255,12 @@ def sigma_flow(dm, d, dsig, NL):
     #
     # divergence of mass flow between SIGMA=0 and SIGMA=SIGMA[l]
     #
+    # dm[l] is the sum over levels 0..l (including the top level 0), so
+    # dm[NL - 1] is the divergence of the whole column
     for j in prange(dm.shape[0]):
         for k in range(dm.shape[1]):
-            dm[j, k, 1] = d[j, k, 1] * dsig
-            for l in range(2, NL):
+            dm[j, k, 0] = d[j, k, 0] * dsig
+            for l in range(1, NL):
                 dm[j, k, l] = (
                     dm[j, k, l - 1] + d[j, k, l] * dsig
                 )
@@ -305,15 +307,16 @@ def adiabatic_heating(NK, NJ, comp, FKAP, tw, T0, uw, ps, dx, vw, dy, alp, d, NL
                     )
                 )
 
+            # top level: no mass flux from above
             comp[j, k, 0] = (
                 comp[j, k, 0]
                 - FKAP
                 * (
-                    tw[j, k, 1]
+                    tw[j, k, 0]
                     + T0
                 )
-                * alp[1]
-                * d[j, k, 1]
+                * alp[0]
+                * d[j, k, 0]
             )
             for l in range(1, NL):
                 comp[j, k, l] = comp[j, k, l] - FKAP * (
@@ -332,61 +335,37 @@ def div_vert_advection(NL, vdivu, NJ, NK, dsdt, u, vdivv, v, vdivt, t, dsig):
     #
     # calculation of divergence of vertical advective flow
     #
+    # dsdt[l] is the vertical velocity (d sigma / dt) at the interface below
+    # level l. Each level exchanges u, v, t with its neighbours through the
+    # interfaces above and below it; there is no flow through the model top
+    # (above level 0) or through the ground (below level NL - 1).
+    #
     for j in prange(1, NJ + 1):
         for k in range(1, NK + 1):
-            for l in range(0, NL - 1):
-                lp = l + 1
-                lm = l - 1
-                if lp > NL:
-                    lp = NL
-                if lm < 1:
-                    lm = 1
-                # dsdt index of the level above; for l = 0 this is
-                # dsdt[..., -1] (Python's wrap-around to NL - 1), kept from
-                # the original slice-based code
-                la = l - 1 if l > 0 else NL - 1
-                vdivu[j, k, l] = (
-                    dsdt[j, k, l]
-                    * (
-                        u[j, k, lp]
-                        + u[j, k, l]
-                    )
-                    / 2.0
-                    - dsdt[j, k, la]
-                    * (
-                        u[j, k, l]
-                        + u[j, k, lm]
-                    )
-                    / 2.0
-                ) / dsig
-                vdivv[j, k, l] = (
-                    dsdt[j, k, l]
-                    * (
-                        v[j, k, lp]
-                        + v[j, k, l]
-                    )
-                    / 2.0
-                    - dsdt[j, k, la]
-                    * (
-                        v[j, k, l]
-                        + v[j, k, lm]
-                    )
-                    / 2.0
-                ) / dsig
-                vdivt[j, k, l] = (
-                    dsdt[j, k, l]
-                    * (
-                        t[j, k, lp]
-                        + t[j, k, l]
-                    )
-                    / 2.0
-                    - dsdt[j, k, la]
-                    * (
-                        t[j, k, l]
-                        + t[j, k, lm]
-                    )
-                    / 2.0
-                ) / dsig
+            for l in range(NL):
+                if l < NL - 1:
+                    w_below = dsdt[j, k, l]
+                    ub = (u[j, k, l + 1] + u[j, k, l]) / 2.0
+                    vb = (v[j, k, l + 1] + v[j, k, l]) / 2.0
+                    tb = (t[j, k, l + 1] + t[j, k, l]) / 2.0
+                else:
+                    w_below = 0.0
+                    ub = 0.0
+                    vb = 0.0
+                    tb = 0.0
+                if l > 0:
+                    w_above = dsdt[j, k, l - 1]
+                    ua = (u[j, k, l] + u[j, k, l - 1]) / 2.0
+                    va = (v[j, k, l] + v[j, k, l - 1]) / 2.0
+                    ta = (t[j, k, l] + t[j, k, l - 1]) / 2.0
+                else:
+                    w_above = 0.0
+                    ua = 0.0
+                    va = 0.0
+                    ta = 0.0
+                vdivu[j, k, l] = (w_below * ub - w_above * ua) / dsig
+                vdivv[j, k, l] = (w_below * vb - w_above * va) / dsig
+                vdivt[j, k, l] = (w_below * tb - w_above * ta) / dsig
 
 @njit(parallel=True, fastmath=True, cache=True)
 def summarize_trends(NK, NJ, ut, acx, apx, du, vdivu, diffu, vt, acy, apy, dv, vdivv, diffv, tt, dvt, comp, vdivt, difft, pst, dm, NL):
@@ -467,6 +446,119 @@ def horizontal_diffusion(NK, NJ, NL, diffu, diffv, difft, ua, va, ta, psa, PS0, 
                 )
 
 
+@njit(parallel=True, fastmath=True, cache=True)
+def sponge_layer(NK, NJ, NL, diffu, diffv, difft, ua, va, ta, psa, PS0, rate, add):
+    #
+    # sponge layer at the model top (only if LSPONGE is set): Rayleigh
+    # damping of the deviations of wind and temperature from their zonal
+    # mean (the mean around each circle of latitude),
+    #   d x / dt = -rate[l] * (x - zonal mean of x)
+    # so waves and eddies that reach the top levels are absorbed instead of
+    # being reflected back down, while a zonally uniform flow is left alone.
+    # rate[l] (1/s) is largest at the top level and falls to zero at the
+    # bottom of the sponge; it is 0 for all levels below.
+    #
+    # Like the diffusion it is computed from the previous time level, which
+    # keeps the damping stable with the leapfrog scheme. The result is added
+    # to the diffusion terms if add is set, otherwise it replaces them.
+    #
+    for k in prange(1, NK + 1):
+        for l in range(NL):
+            r = rate[l]
+            if r == 0.0:
+                if not add:
+                    for j in range(1, NJ + 1):
+                        diffu[j, k, l] = 0.0
+                        diffv[j, k, l] = 0.0
+                        difft[j, k, l] = 0.0
+                continue
+            # zonal means of the true fields
+            mu = 0.0
+            mv = 0.0
+            mt = 0.0
+            for j in range(1, NJ + 1):
+                p = psa[j, k] + PS0
+                mu += ua[j, k, l] / p
+                mv += va[j, k, l] / p
+                mt += ta[j, k, l] / p
+            mu /= NJ
+            mv /= NJ
+            mt /= NJ
+            for j in range(1, NJ + 1):
+                p = psa[j, k] + PS0
+                su = -r * (ua[j, k, l] - p * mu)
+                sv = -r * (va[j, k, l] - p * mv)
+                st = -r * (ta[j, k, l] - p * mt)
+                if add:
+                    diffu[j, k, l] += su
+                    diffv[j, k, l] += sv
+                    difft[j, k, l] += st
+                else:
+                    diffu[j, k, l] = su
+                    diffv[j, k, l] = sv
+                    difft[j, k, l] = st
+
+
+@njit(parallel=True, fastmath=True, cache=True)
+def surface_friction(NK, NJ, NL, diffu, diffv, ua, va, rate, add):
+    #
+    # surface friction (only if LFRIC is set): Rayleigh drag of the wind in
+    # the boundary layer near the ground,
+    #   d u / dt = -rate[l] * u,   d v / dt = -rate[l] * v
+    # rate[l] (1/s) is largest at the lowest level and falls to zero at the
+    # top of the boundary layer; it is 0 for all levels above. u and v are
+    # mass-weighted, which doesn't matter for a drag proportional to the
+    # wind. Temperature is not affected.
+    #
+    # Computed from the previous time level, like diffusion and sponge. The
+    # result is added to the terms already in diffu/diffv if add is set,
+    # otherwise it replaces them.
+    #
+    for j in prange(1, NJ + 1):
+        for k in range(1, NK + 1):
+            for l in range(NL):
+                fu = -rate[l] * ua[j, k, l]
+                fv = -rate[l] * va[j, k, l]
+                if add:
+                    diffu[j, k, l] += fu
+                    diffv[j, k, l] += fv
+                else:
+                    diffu[j, k, l] = fu
+                    diffv[j, k, l] = fv
+
+
+def friction_rates(sigmah, TFRIC, FRIC_TOP):
+    """Drag rate (1/s) of the surface friction for each model level.
+
+    As in the Held-Suarez benchmark of dry atmospheric models: the rate is
+    1 / TFRIC (TFRIC in hours) at the ground (sigma = 1) and falls off
+    linearly to zero at the top of the boundary layer, sigma = FRIC_TOP.
+    """
+    import numpy as np
+
+    sigmah = np.asarray(sigmah)
+    s = np.clip((sigmah - FRIC_TOP) / (1.0 - FRIC_TOP), 0.0, 1.0)
+    return s / (TFRIC * 3600.0)
+
+
+def sponge_rates(sigmah, TSPONGE, SPONGE_BASE):
+    """Damping rate (1/s) of the sponge layer for each model level.
+
+    The rate is 1 / TSPONGE (TSPONGE in hours) at the top model level and
+    falls off as the square of the distance to the sponge's base at
+    sigma = SPONGE_BASE, below which it is zero. The gradual increase
+    matters: a sudden jump in damping would itself reflect waves.
+    """
+    import numpy as np
+
+    sigmah = np.asarray(sigmah)
+    top = sigmah.min()
+    if top >= SPONGE_BASE:  # the sponge lies above the top model level
+        return np.zeros_like(sigmah)
+    s = np.clip((SPONGE_BASE - sigmah) / (SPONGE_BASE - top), 0.0, 1.0)
+    return s**2 / (TSPONGE * 3600.0)
+
+
 #############################################################
 
 def trend():
@@ -481,6 +573,12 @@ def trend():
         cs_half[1] = 0.0  # south pole
         cs_half[global_const.NK + 1] = 0.0  # north pole
         horizontal_diffusion(global_const.NK, global_const.NJ, global_const.NL, global_array.diffu, global_array.diffv, global_array.difft, global_array.ua, global_array.va, global_array.ta, global_array.psa, global_const.PS0, global_const.FKD, global_array.dx, global_int.dy, global_array.cs, cs_half)
+    if global_const.LSPONGE:
+        rate = sponge_rates(global_array.sigmah, global_const.TSPONGE, global_const.SPONGE_BASE)
+        sponge_layer(global_const.NK, global_const.NJ, global_const.NL, global_array.diffu, global_array.diffv, global_array.difft, global_array.ua, global_array.va, global_array.ta, global_array.psa, global_const.PS0, rate, global_const.LDIFF)
+    if global_const.LFRIC:
+        rate = friction_rates(global_array.sigmah, global_const.TFRIC, global_const.FRIC_TOP)
+        surface_friction(global_const.NK, global_const.NJ, global_const.NL, global_array.diffu, global_array.diffv, global_array.ua, global_array.va, rate, global_const.LDIFF or global_const.LSPONGE)
     true_wind_and_abs_ps(global_const.NK, global_const.NJ, global_array.psg, global_array.ps, global_const.PS0, global_array.uw, global_array.u, global_array.vw, global_array.v, global_array.tw, global_array.t)
     geopential(global_array.gp, global_const.NL, global_array.phis, global_const.RD, global_array.tw, global_array.alp)
     zonal_pressure_gradient_force(global_const.NK, global_const.NJ, global_array.apx, global_const.RD, global_array.tw, global_const.T0, global_array.ps, global_array.dx, global_array.psg, global_array.gp)

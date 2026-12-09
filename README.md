@@ -85,6 +85,12 @@ writes its output to `OUT` as it integrates - a NetCDF file by default, or a
 - `FKD` Diffusion coefficient in m²/s (default `2e5`), used if `LDIFF` is on
 - `LFIL` Switch on the Robert-Asselin time filter (default `False`)
 - `NTFIL` Hours from the start during which the filter is applied, if `LFIL` is on (`0`, the default, filters the whole run)
+- `LSPONGE` Switch on the sponge layer at the model top (default `False`)
+- `TSPONGE` Damping time at the top model level in hours (default `3`), used if `LSPONGE` is on
+- `SPONGE_BASE` Sigma level where the sponge layer ends (default `0.2`), used if `LSPONGE` is on
+- `LFRIC` Switch on surface friction (default `False`)
+- `TFRIC` Damping time of the wind at the ground in hours (default `24`), used if `LFRIC` is on
+- `FRIC_TOP` Sigma level of the top of the boundary layer (default `0.7`), used if `LFRIC` is on
 
 A misspelled parameter name (e.g. `dt=60` instead of `DT=60`) raises an error
 that suggests the right name.
@@ -124,12 +130,13 @@ instability started.
 A run can also become unstable with a stable time step: by default nothing in
 the model damps small-scale disturbances, so they can grow until the run breaks
 down. Experiment 3 is set up to show this - its random wind field breaks down
-within about an hour of model time, whatever the time step.
+within a few hours of model time (about 2 hours on the default grid, 6 on the
+coarse grid), whatever the time step.
 
-### Diffusion and time filter
+### Diffusion, time filter, sponge layer and surface friction
 
-Two optional switches damp numerical noise. Both are off by default, so you can
-compare runs with and without them:
+Four optional switches - all off by default, so you can compare runs with and
+without them. Three of them damp numerical noise:
 
 - **Horizontal diffusion** (`LDIFF=True`) smooths wind and temperature with a
   strength set by `FKD` (in m²/s). The default `FKD=2e5` is gentle - it damps
@@ -138,7 +145,7 @@ compare runs with and without them:
   time step on fine grids (`DT="auto"` takes that into account):
 
   ```python
-  model.run(NJ=72, NK=36, IEXP=3, TF=24)                         # breaks down within about an hour
+  model.run(NJ=72, NK=36, IEXP=3, TF=24)                         # breaks down after about 6 hours
   model.run(NJ=72, NK=36, IEXP=3, TF=24, LDIFF=True, FKD=1e7)    # noise is smoothed away
   ```
 
@@ -146,9 +153,37 @@ compare runs with and without them:
   spurious *computational mode*, in which even and odd time steps drift apart.
   `NTFIL` limits it to the first hours of a run (`0` = whole run).
 
-Neither switch keeps experiment 2 stable for long: it breaks down after about
-16 hours (about 28 hours with `FKD=3e6`), starting at the top model level near
-the mountain - a problem of the model's upper boundary, not of grid-scale noise.
+- **Sponge layer** (`LSPONGE=True`) absorbs waves at the model top. The model
+  ends at its top level as if there were a lid, so waves travelling upwards -
+  like the gravity waves of air flowing over a mountain - are reflected back
+  down there and pile up. The sponge layer damps the deviations of wind and
+  temperature from their zonal mean (the average around each circle of
+  latitude) in the levels above `SPONGE_BASE` (default `0.2`, the top fifth of
+  the atmosphere's mass), most strongly at the top, where they decay within
+  `TSPONGE` hours (default `3`). The damping fades out gradually downwards,
+  because a sudden edge would itself reflect waves. A zonally uniform flow,
+  like experiment 6, is not affected.
+
+  In experiment 2 the waves from the mountain reach the model top; with the
+  sponge layer the north-south wind they cause at the top level is about five
+  times weaker:
+
+  ```python
+  model.run(NJ=72, NK=36, IEXP=2, TF=48, OUT="no_sponge.nc")
+  model.run(NJ=72, NK=36, IEXP=2, TF=48, LSPONGE=True, OUT="sponge.nc")
+  ```
+
+The fourth, **surface friction** (`LFRIC=True`), is physics rather than
+noise control: near the ground, the wind is slowed by the rough surface. The
+model represents this, as in the Held-Suarez benchmark for dry atmosphere
+models, by a drag that slows the wind in the boundary layer below `FRIC_TOP`
+(default `0.7`, the lowest 30 % of the atmosphere's mass). It is strongest at
+the ground, where it would stop the wind within about `TFRIC` hours (default
+`24`) if nothing drove it, and weakens linearly upwards. In experiment 2 it
+slows the mean wind near the ground from about 13 to 9 m/s within two days.
+It also changes a perfectly balanced flow: with friction, experiment 6 no
+longer stays steady - the slowed air near the ground drifts towards low
+pressure and slowly redistributes mass.
 
 ### Visualizing the results
 
