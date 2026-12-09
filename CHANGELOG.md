@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Sponge layer at the model top** (`LSPONGE`, on by default; `TSPONGE`,
+  `SPONGE_BASE`): damps the deviations of wind and temperature from their
+  zonal mean in the top levels, so upward-travelling waves are absorbed
+  instead of being reflected at the model top. Experiment 2 now runs for about
+  68 hours instead of 16 (about 90 hours with `LDIFF=True`). `LSPONGE=False`
+  restores the previous behaviour.
+
 ## 1.0.0
 
 The first stable version.
