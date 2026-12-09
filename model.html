@@ -102,6 +102,22 @@ largest stable time step on fine grids.</p></li>
 <li><p><strong>NTFIL</strong> (<em>float</em>) – Hours from the start during which the filter is
 applied, if <code class="docutils literal notranslate"><span class="pre">LFIL</span></code> is on; <code class="docutils literal notranslate"><span class="pre">0</span></code> (the default) filters the whole
 run.</p></li>
+<li><p><strong>LSPONGE</strong> (<em>bool</em>) – Switch on the sponge layer at the model top
+(default <code class="docutils literal notranslate"><span class="pre">False</span></code>). In the top levels it damps the deviations of
+wind and temperature from their zonal mean, so waves that travel
+upwards are absorbed instead of being reflected at the model top.</p></li>
+<li><p><strong>TSPONGE</strong> (<em>float</em>) – Damping time at the top model level in hours
+(default <code class="docutils literal notranslate"><span class="pre">3</span></code>), used if <code class="docutils literal notranslate"><span class="pre">LSPONGE</span></code> is on; smaller values damp more
+strongly.</p></li>
+<li><p><strong>SPONGE_BASE</strong> (<em>float</em>) – Sigma level at which the sponge layer ends
+(default <code class="docutils literal notranslate"><span class="pre">0.2</span></code>, i.e. the top fifth of the atmosphere’s mass); the
+damping fades to zero towards it.</p></li>
+<li><p><strong>LFRIC</strong> (<em>bool</em>) – Switch on surface friction (default <code class="docutils literal notranslate"><span class="pre">False</span></code>): a
+drag that slows the wind in the boundary layer near the ground.</p></li>
+<li><p><strong>TFRIC</strong> (<em>float</em>) – Damping time of the wind at the ground in hours
+(default <code class="docutils literal notranslate"><span class="pre">24</span></code>), used if <code class="docutils literal notranslate"><span class="pre">LFRIC</span></code> is on; the drag weakens upwards.</p></li>
+<li><p><strong>FRIC_TOP</strong> (<em>float</em>) – Sigma level of the top of the boundary layer
+(default <code class="docutils literal notranslate"><span class="pre">0.7</span></code>), above which there is no friction.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
