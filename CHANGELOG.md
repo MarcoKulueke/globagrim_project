@@ -2,12 +2,27 @@
 
 ## Unreleased
 
+- **Fixed the vertical mass budget** - three index errors left over from the
+  original Fortran code (levels 1..NL) in the trend calculation:
+  - the vertical sum of the mass divergence left out the top model level, so
+    air could flow into or out of it without changing the surface pressure or
+    the vertical motion;
+  - the vertical advection left out the lowest model level;
+  - the adiabatic heating of the top level used the values of the level below.
+
+  The model's results change slightly (experiment 1 by a few tenths of a
+  hPa); the experiments are much more robust: experiment 2 (flow over a
+  mountain), which used to break down after about 16 hours, now runs for at
+  least five days. Experiment 3 still breaks down as intended, but later
+  (about 6 hours on the coarse grid instead of 1).
 - **Sponge layer at the model top** (`LSPONGE`, on by default; `TSPONGE`,
   `SPONGE_BASE`): damps the deviations of wind and temperature from their
   zonal mean in the top levels, so upward-travelling waves are absorbed
-  instead of being reflected at the model top. Experiment 2 now runs for about
-  68 hours instead of 16 (about 90 hours with `LDIFF=True`). `LSPONGE=False`
-  restores the previous behaviour.
+  instead of being reflected at the model top. `LSPONGE=False` switches it
+  off.
+- **Surface friction** (`LFRIC`, off by default; `TFRIC`, `FRIC_TOP`): a
+  Held-Suarez-type drag that slows the wind in the boundary layer near the
+  ground.
 
 ## 1.0.0
 

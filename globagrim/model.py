@@ -6,6 +6,7 @@ from . import driver
 RUN_PARAMETERS = (
     "NJ", "NK", "NL", "TF", "DT", "IEXP", "INT", "OUT",
     "LDIFF", "FKD", "LFIL", "NTFIL", "LSPONGE", "TSPONGE", "SPONGE_BASE",
+    "LFRIC", "TFRIC", "FRIC_TOP",
 )
 PLOT_PARAMETERS = ("var_name", "out_step", "center", "min_max", "save")
 
@@ -82,6 +83,12 @@ def run(**kwargs):
     :param float SPONGE_BASE: Sigma level at which the sponge layer ends
         (default ``0.2``, i.e. the top fifth of the atmosphere's mass); the
         damping fades to zero towards it.
+    :param bool LFRIC: Switch on surface friction (default ``False``): a
+        drag that slows the wind in the boundary layer near the ground.
+    :param float TFRIC: Damping time of the wind at the ground in hours
+        (default ``24``), used if ``LFRIC`` is on; the drag weakens upwards.
+    :param float FRIC_TOP: Sigma level of the top of the boundary layer
+        (default ``0.7``), above which there is no friction.
     :raises TypeError: for a parameter name not listed above.
     """
     _check_parameters(kwargs, RUN_PARAMETERS, "run")
@@ -109,21 +116,22 @@ def run(**kwargs):
 
     global_const.output_path = kwargs.get("OUT", global_const.output_path)
 
-    for name in ("LDIFF", "LFIL", "LSPONGE"):
+    for name in ("LDIFF", "LFIL", "LSPONGE", "LFRIC"):
         value = kwargs.get(name, getattr(global_const, name))
         if not isinstance(value, bool):
             raise ValueError(f"{name} must be True or False, not {value!r}.")
         setattr(global_const, name, value)
-    for name, allow_zero in (("FKD", False), ("NTFIL", True), ("TSPONGE", False)):
+    for name, allow_zero in (("FKD", False), ("NTFIL", True), ("TSPONGE", False), ("TFRIC", False)):
         value = kwargs.get(name, getattr(global_const, name))
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or (value == 0 and not allow_zero):
             kind = "a non-negative" if allow_zero else "a positive"
             raise ValueError(f"{name} must be {kind} number, not {value!r}.")
         setattr(global_const, name, float(value))
-    value = kwargs.get("SPONGE_BASE", global_const.SPONGE_BASE)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < 1:
-        raise ValueError(f"SPONGE_BASE must be a sigma level between 0 and 1, not {value!r}.")
-    global_const.SPONGE_BASE = float(value)
+    for name in ("SPONGE_BASE", "FRIC_TOP"):
+        value = kwargs.get(name, getattr(global_const, name))
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < 1:
+            raise ValueError(f"{name} must be a sigma level between 0 and 1, not {value!r}.")
+        setattr(global_const, name, float(value))
 
     driver.globagrim()
 

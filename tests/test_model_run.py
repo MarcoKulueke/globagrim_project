@@ -168,7 +168,7 @@ def test_experiment_3_instability_is_not_blamed_on_time_step(tmp_path):
     np.random.seed(0)
     with pytest.raises(ModelInstabilityError, match="not the cause") as err:
         model.run(
-            NJ=36, NK=18, TF=24, DT="auto", IEXP=3, INT=1,
+            NJ=72, NK=36, TF=24, DT="auto", IEXP=3, INT=6,
             OUT=str(tmp_path / "exp3.nc"),
         )
     assert "smaller DT" not in str(err.value)
@@ -311,6 +311,12 @@ def test_invalid_switch_values_are_rejected():
         model.run(TSPONGE=0)
     with pytest.raises(ValueError, match="SPONGE_BASE must be a sigma level"):
         model.run(SPONGE_BASE=1.5)
+    with pytest.raises(ValueError, match="LFRIC must be True or False"):
+        model.run(LFRIC="on")
+    with pytest.raises(ValueError, match="TFRIC must be a positive number"):
+        model.run(TFRIC=-1)
+    with pytest.raises(ValueError, match="FRIC_TOP must be a sigma level"):
+        model.run(FRIC_TOP=0)
 
 
 def test_usable_cpus_respects_container_limits(monkeypatch):
@@ -379,3 +385,67 @@ def test_sponge_damps_waves_but_not_zonal_flow(tmp_path):
     u1, v1 = top_level(4, True)
     assert np.abs(v1[0]).max() < 0.5 * np.abs(v0[0]).max()  # level 0 = top
     model.run(LSPONGE=True, TSPONGE=3.0, OUT=str(tmp_path / "reset.nc"), TF=0.0)
+
+
+def test_friction_rates_profile():
+    import numpy as np
+
+    from globagrim.trend import friction_rates
+
+    sigmah = (np.arange(20) + 0.5) / 20  # the default 20 levels, top first
+    rate = friction_rates(sigmah, TFRIC=24.0, FRIC_TOP=0.7)
+    bottom = 1 / (24 * 3600)
+    assert np.all(rate[sigmah <= 0.7] == 0)  # nothing above the boundary layer
+    assert np.all(np.diff(rate[sigmah > 0.7]) > 0)  # strongest near the ground
+    assert 0.9 * bottom < rate[-1] < bottom  # lowest level (sigma 0.975)
+
+
+def test_friction_slows_the_wind_near_the_ground(tmp_path):
+    import numpy as np
+    import xarray as xr
+
+    def wind(fric):
+        out = tmp_path / f"f{fric}.nc"
+        model.run(NJ=36, NK=18, TF=12, DT="auto", IEXP=6, INT=12,
+                  OUT=str(out), LFRIC=fric, TFRIC=6.0)
+        with xr.open_dataset(out) as ds:
+            return np.abs(ds["U"].isel(time=-1).values).mean(axis=(1, 2))
+
+    without, with_fric = wind(False), wind(True)
+    change = 1 - with_fric / without
+    assert change[-1] > 0.2  # lowest level: clearly slower
+    # higher up the wind only changes indirectly, through the pressure field
+    assert change[0] < 0.5 * change[-1]
+    model.run(LFRIC=False, TFRIC=24.0, OUT=str(tmp_path / "reset.nc"), TF=0.0)
+
+
+def test_vertical_terms_conserve_mass_in_each_column():
+    # Regression test: the vertical sums skipped the top level and the
+    # vertical advection skipped the lowest level (leftovers of the Fortran
+    # 1..NL indexing), so a column's mass budget was wrong.
+    import numpy as np
+
+    from globagrim import boundary_conditions, grid, trend
+    from globagrim.variables import global_array as ga, global_const as gc, global_int
+
+    model.run(NJ=36, NK=18, TF=0.0, IEXP=1, LDIFF=False, OUT="vt.nc")
+    rng = np.random.default_rng(0)
+    ga.u[:] = rng.normal(0, 10, ga.u.shape) * gc.PS0
+    ga.v[:] = rng.normal(0, 10, ga.v.shape) * gc.PS0
+    ga.t[:] = rng.normal(0, 5, ga.t.shape) * gc.PS0
+    boundary_conditions.boundary_conditions()
+    ga.ua[:], ga.va[:], ga.ta[:], ga.psa[:] = ga.u, ga.v, ga.t, ga.ps
+    trend.trend()
+
+    inner = (slice(1, gc.NJ + 1), slice(1, gc.NK + 1))
+    dsig = global_int.dsig
+    # surface pressure tendency = minus the divergence of the whole column
+    np.testing.assert_allclose(
+        ga.pst[inner], -(ga.d[inner] * dsig).sum(axis=-1), rtol=1e-6, atol=1e-12
+    )
+    # vertical advection only moves u, v and t between levels
+    for x in (ga.vdivu, ga.vdivv, ga.vdivt):
+        col = (x[inner] * dsig).sum(axis=-1)
+        assert np.abs(col).max() < 1e-6 * np.abs(x[inner]).max()
+    import os
+    os.remove("vt.nc")

@@ -88,6 +88,9 @@ writes its output to `OUT` as it integrates - a NetCDF file by default, or a
 - `LSPONGE` Sponge layer at the model top (default `True`; `False` switches it off)
 - `TSPONGE` Damping time at the top model level in hours (default `3`), used if `LSPONGE` is on
 - `SPONGE_BASE` Sigma level where the sponge layer ends (default `0.2`), used if `LSPONGE` is on
+- `LFRIC` Switch on surface friction (default `False`)
+- `TFRIC` Damping time of the wind at the ground in hours (default `24`), used if `LFRIC` is on
+- `FRIC_TOP` Sigma level of the top of the boundary layer (default `0.7`), used if `LFRIC` is on
 
 A misspelled parameter name (e.g. `dt=60` instead of `DT=60`) raises an error
 that suggests the right name.
@@ -127,9 +130,10 @@ instability started.
 A run can also become unstable with a stable time step: by default nothing in
 the model damps small-scale disturbances, so they can grow until the run breaks
 down. Experiment 3 is set up to show this - its random wind field breaks down
-within about an hour of model time, whatever the time step.
+within a few hours of model time (about 2 hours on the default grid, 6 on the
+coarse grid), whatever the time step.
 
-### Diffusion, time filter and sponge layer
+### Diffusion, time filter, sponge layer and surface friction
 
 Three switches damp numerical noise. Diffusion and the time filter are off by
 default and the sponge layer is on; switch each of them to compare runs with
@@ -142,7 +146,7 @@ and without it:
   time step on fine grids (`DT="auto"` takes that into account):
 
   ```python
-  model.run(NJ=72, NK=36, IEXP=3, TF=24)                         # breaks down within about an hour
+  model.run(NJ=72, NK=36, IEXP=3, TF=24)                         # breaks down after about 6 hours
   model.run(NJ=72, NK=36, IEXP=3, TF=24, LDIFF=True, FKD=1e7)    # noise is smoothed away
   ```
 
@@ -161,17 +165,26 @@ and without it:
   because a sudden edge would itself reflect waves. A zonally uniform flow,
   like experiment 6, is not affected.
 
-Experiment 2 shows the effect: without the sponge layer it breaks down after
-about 16 hours, starting at the top model level near the mountain. With it, it
-runs for about 68 hours (nearly three days), and with diffusion as well for
-about 90 hours. It then breaks down at the lowest model level east of the
-mountain - noise near the ground over the slopes, which the model has no
-surface friction to damp:
+  In experiment 2 the waves from the mountain reach the model top; with the
+  sponge layer the north-south wind they cause at the top level is about five
+  times weaker:
 
-```python
-model.run(IEXP=2, TF=48, LSPONGE=False)   # breaks down after about 16 hours
-model.run(IEXP=2, TF=48)                  # with the sponge: runs for the full two days
-```
+  ```python
+  model.run(NJ=72, NK=36, IEXP=2, TF=48, LSPONGE=False, OUT="no_sponge.nc")
+  model.run(NJ=72, NK=36, IEXP=2, TF=48, OUT="sponge.nc")
+  ```
+
+**Surface friction** (`LFRIC=True`, off by default) is physics rather than
+noise control: near the ground, the wind is slowed by the rough surface. The
+model represents this, as in the Held-Suarez benchmark for dry atmosphere
+models, by a drag that slows the wind in the boundary layer below `FRIC_TOP`
+(default `0.7`, the lowest 30 % of the atmosphere's mass). It is strongest at
+the ground, where it would stop the wind within about `TFRIC` hours (default
+`24`) if nothing drove it, and weakens linearly upwards. In experiment 2 it
+slows the mean wind near the ground from about 13 to 9 m/s within two days.
+It is off by default because it changes even a perfectly balanced flow:
+with friction, experiment 6 no longer stays steady - the slowed air near the
+ground drifts towards low pressure and slowly redistributes mass.
 
 ### Visualizing the results
 
