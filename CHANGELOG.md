@@ -15,11 +15,10 @@
   mountain), which used to break down after about 16 hours, now runs for at
   least five days. Experiment 3 still breaks down as intended, but later
   (about 6 hours on the coarse grid instead of 1).
-- **Sponge layer at the model top** (`LSPONGE`, on by default; `TSPONGE`,
+- **Sponge layer at the model top** (`LSPONGE`, off by default; `TSPONGE`,
   `SPONGE_BASE`): damps the deviations of wind and temperature from their
   zonal mean in the top levels, so upward-travelling waves are absorbed
-  instead of being reflected at the model top. `LSPONGE=False` switches it
-  off.
+  instead of being reflected at the model top.
 - **Surface friction** (`LFRIC`, off by default; `TFRIC`, `FRIC_TOP`): a
   Held-Suarez-type drag that slows the wind in the boundary layer near the
   ground.

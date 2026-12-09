@@ -85,7 +85,7 @@ writes its output to `OUT` as it integrates - a NetCDF file by default, or a
 - `FKD` Diffusion coefficient in m²/s (default `2e5`), used if `LDIFF` is on
 - `LFIL` Switch on the Robert-Asselin time filter (default `False`)
 - `NTFIL` Hours from the start during which the filter is applied, if `LFIL` is on (`0`, the default, filters the whole run)
-- `LSPONGE` Sponge layer at the model top (default `True`; `False` switches it off)
+- `LSPONGE` Switch on the sponge layer at the model top (default `False`)
 - `TSPONGE` Damping time at the top model level in hours (default `3`), used if `LSPONGE` is on
 - `SPONGE_BASE` Sigma level where the sponge layer ends (default `0.2`), used if `LSPONGE` is on
 - `LFRIC` Switch on surface friction (default `False`)
@@ -135,9 +135,8 @@ coarse grid), whatever the time step.
 
 ### Diffusion, time filter, sponge layer and surface friction
 
-Three switches damp numerical noise. Diffusion and the time filter are off by
-default and the sponge layer is on; switch each of them to compare runs with
-and without it:
+Four optional switches - all off by default, so you can compare runs with and
+without them. Three of them damp numerical noise:
 
 - **Horizontal diffusion** (`LDIFF=True`) smooths wind and temperature with a
   strength set by `FKD` (in m²/s). The default `FKD=2e5` is gentle - it damps
@@ -154,7 +153,7 @@ and without it:
   spurious *computational mode*, in which even and odd time steps drift apart.
   `NTFIL` limits it to the first hours of a run (`0` = whole run).
 
-- **Sponge layer** (`LSPONGE`, on by default) absorbs waves at the model top. The model
+- **Sponge layer** (`LSPONGE=True`) absorbs waves at the model top. The model
   ends at its top level as if there were a lid, so waves travelling upwards -
   like the gravity waves of air flowing over a mountain - are reflected back
   down there and pile up. The sponge layer damps the deviations of wind and
@@ -170,11 +169,11 @@ and without it:
   times weaker:
 
   ```python
-  model.run(NJ=72, NK=36, IEXP=2, TF=48, LSPONGE=False, OUT="no_sponge.nc")
-  model.run(NJ=72, NK=36, IEXP=2, TF=48, OUT="sponge.nc")
+  model.run(NJ=72, NK=36, IEXP=2, TF=48, OUT="no_sponge.nc")
+  model.run(NJ=72, NK=36, IEXP=2, TF=48, LSPONGE=True, OUT="sponge.nc")
   ```
 
-**Surface friction** (`LFRIC=True`, off by default) is physics rather than
+The fourth, **surface friction** (`LFRIC=True`), is physics rather than
 noise control: near the ground, the wind is slowed by the rough surface. The
 model represents this, as in the Held-Suarez benchmark for dry atmosphere
 models, by a drag that slows the wind in the boundary layer below `FRIC_TOP`
@@ -182,9 +181,9 @@ models, by a drag that slows the wind in the boundary layer below `FRIC_TOP`
 the ground, where it would stop the wind within about `TFRIC` hours (default
 `24`) if nothing drove it, and weakens linearly upwards. In experiment 2 it
 slows the mean wind near the ground from about 13 to 9 m/s within two days.
-It is off by default because it changes even a perfectly balanced flow:
-with friction, experiment 6 no longer stays steady - the slowed air near the
-ground drifts towards low pressure and slowly redistributes mass.
+It also changes a perfectly balanced flow: with friction, experiment 6 no
+longer stays steady - the slowed air near the ground drifts towards low
+pressure and slowly redistributes mass.
 
 ### Visualizing the results
 

@@ -73,10 +73,9 @@ def run(**kwargs):
         applied, if ``LFIL`` is on; ``0`` (the default) filters the whole
         run.
     :param bool LSPONGE: Switch on the sponge layer at the model top
-        (default ``True``). In the top levels it damps the deviations of
+        (default ``False``). In the top levels it damps the deviations of
         wind and temperature from their zonal mean, so waves that travel
         upwards are absorbed instead of being reflected at the model top.
-        Switch it off to see that reflection.
     :param float TSPONGE: Damping time at the top model level in hours
         (default ``3``), used if ``LSPONGE`` is on; smaller values damp more
         strongly.

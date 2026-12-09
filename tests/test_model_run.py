@@ -384,7 +384,7 @@ def test_sponge_damps_waves_but_not_zonal_flow(tmp_path):
     u0, v0 = top_level(4, False)
     u1, v1 = top_level(4, True)
     assert np.abs(v1[0]).max() < 0.5 * np.abs(v0[0]).max()  # level 0 = top
-    model.run(LSPONGE=True, TSPONGE=3.0, OUT=str(tmp_path / "reset.nc"), TF=0.0)
+    model.run(LSPONGE=False, TSPONGE=3.0, OUT=str(tmp_path / "reset.nc"), TF=0.0)
 
 
 def test_friction_rates_profile():
