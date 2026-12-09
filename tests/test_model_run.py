@@ -305,6 +305,12 @@ def test_invalid_switch_values_are_rejected():
         model.run(FKD=-1)
     with pytest.raises(ValueError, match="NTFIL must be a non-negative number"):
         model.run(NTFIL=-2)
+    with pytest.raises(ValueError, match="LSPONGE must be True or False"):
+        model.run(LSPONGE=1)
+    with pytest.raises(ValueError, match="TSPONGE must be a positive number"):
+        model.run(TSPONGE=0)
+    with pytest.raises(ValueError, match="SPONGE_BASE must be a sigma level"):
+        model.run(SPONGE_BASE=1.5)
 
 
 def test_usable_cpus_respects_container_limits(monkeypatch):
@@ -337,3 +343,39 @@ def test_usable_cpus_respects_container_limits(monkeypatch):
     files["/sys/fs/cgroup/cpu/cpu.cfs_quota_us"] = "50000\n"
     files["/sys/fs/cgroup/cpu/cpu.cfs_period_us"] = "100000\n"
     assert globagrim._usable_cpus() == 1
+
+
+def test_sponge_rates_profile():
+    import numpy as np
+
+    from globagrim.trend import sponge_rates
+
+    sigmah = (np.arange(20) + 0.5) / 20  # the default 20 levels, top first
+    rate = sponge_rates(sigmah, TSPONGE=6.0, SPONGE_BASE=0.2)
+    top = 1 / (6 * 3600)
+    assert np.isclose(rate[0], top)  # exactly 1/TSPONGE at the top level
+    assert np.all(np.diff(rate[:4]) < 0)  # weakening downwards
+    assert np.all(rate[4:] == 0)  # nothing below sigma 0.2
+
+
+def test_sponge_damps_waves_but_not_zonal_flow(tmp_path):
+    import numpy as np
+    import xarray as xr
+
+    def top_level(iexp, sponge):
+        out = tmp_path / f"e{iexp}_{sponge}.nc"
+        model.run(NJ=36, NK=18, TF=12, DT="auto", IEXP=iexp, INT=12,
+                  OUT=str(out), LSPONGE=sponge, TSPONGE=2.0)
+        with xr.open_dataset(out) as ds:
+            return ds["U"].isel(time=-1).values, ds["V"].isel(time=-1).values
+
+    # experiment 6 is zonally uniform: the sponge must not change it
+    u0, v0 = top_level(6, False)
+    u1, v1 = top_level(6, True)
+    np.testing.assert_allclose(u1, u0, rtol=1e-5, atol=1e-5)  # float32 rounding only
+    # experiment 4's pressure pulse sends waves upwards: the sponge damps
+    # the wind they cause at the top level
+    u0, v0 = top_level(4, False)
+    u1, v1 = top_level(4, True)
+    assert np.abs(v1[0]).max() < 0.5 * np.abs(v0[0]).max()  # level 0 = top
+    model.run(LSPONGE=False, OUT=str(tmp_path / "reset.nc"), TF=0.0)

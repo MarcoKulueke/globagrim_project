@@ -85,6 +85,9 @@ writes its output to `OUT` as it integrates - a NetCDF file by default, or a
 - `FKD` Diffusion coefficient in m²/s (default `2e5`), used if `LDIFF` is on
 - `LFIL` Switch on the Robert-Asselin time filter (default `False`)
 - `NTFIL` Hours from the start during which the filter is applied, if `LFIL` is on (`0`, the default, filters the whole run)
+- `LSPONGE` Switch on the sponge layer at the model top (default `False`)
+- `TSPONGE` Damping time at the top model level in hours (default `3`), used if `LSPONGE` is on
+- `SPONGE_BASE` Sigma level where the sponge layer ends (default `0.2`), used if `LSPONGE` is on
 
 A misspelled parameter name (e.g. `dt=60` instead of `DT=60`) raises an error
 that suggests the right name.
@@ -126,10 +129,10 @@ the model damps small-scale disturbances, so they can grow until the run breaks
 down. Experiment 3 is set up to show this - its random wind field breaks down
 within about an hour of model time, whatever the time step.
 
-### Diffusion and time filter
+### Diffusion, time filter and sponge layer
 
-Two optional switches damp numerical noise. Both are off by default, so you can
-compare runs with and without them:
+Three optional switches damp numerical noise. All are off by default, so you
+can compare runs with and without them:
 
 - **Horizontal diffusion** (`LDIFF=True`) smooths wind and temperature with a
   strength set by `FKD` (in m²/s). The default `FKD=2e5` is gentle - it damps
@@ -146,9 +149,28 @@ compare runs with and without them:
   spurious *computational mode*, in which even and odd time steps drift apart.
   `NTFIL` limits it to the first hours of a run (`0` = whole run).
 
-Neither switch keeps experiment 2 stable for long: it breaks down after about
-16 hours (about 28 hours with `FKD=3e6`), starting at the top model level near
-the mountain - a problem of the model's upper boundary, not of grid-scale noise.
+- **Sponge layer** (`LSPONGE=True`) absorbs waves at the model top. The model
+  ends at its top level as if there were a lid, so waves travelling upwards -
+  like the gravity waves of air flowing over a mountain - are reflected back
+  down there and pile up. The sponge layer damps the deviations of wind and
+  temperature from their zonal mean (the average around each circle of
+  latitude) in the levels above `SPONGE_BASE` (default `0.2`, the top fifth of
+  the atmosphere's mass), most strongly at the top, where they decay within
+  `TSPONGE` hours (default `3`). The damping fades out gradually downwards,
+  because a sudden edge would itself reflect waves. A zonally uniform flow,
+  like experiment 6, is not affected.
+
+Experiment 2 shows the effect: without a sponge layer it breaks down after about
+16 hours, starting at the top model level near the mountain. With
+`LSPONGE=True` it runs for about 68 hours (nearly three days), and with diffusion as well
+for about 90 hours. It then breaks down at the lowest model level east
+of the mountain - noise near the ground over the slopes, which the model has
+no surface friction to damp:
+
+```python
+model.run(IEXP=2, TF=48)                  # breaks down after about 16 hours
+model.run(IEXP=2, TF=48, LSPONGE=True)    # runs for the full two days
+```
 
 ### Visualizing the results
 

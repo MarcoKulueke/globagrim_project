@@ -208,6 +208,11 @@ def globagrim():
                 f"(experiment 3, the random wind field, is set up to show "
                 f"exactly this)."
             )
+            if not global_const.LSPONGE:
+                cause += (
+                    " Waves can also be reflected at the model top and grow "
+                    "there; the sponge layer (LSPONGE=True) absorbs them."
+                )
         raise stability.ModelInstabilityError(
             f"The model became unstable after {hours:.2f} model hours (time "
             f"step {n}): the model state contains NaN, infinite or unphysical "

@@ -5,7 +5,7 @@ from . import driver
 
 RUN_PARAMETERS = (
     "NJ", "NK", "NL", "TF", "DT", "IEXP", "INT", "OUT",
-    "LDIFF", "FKD", "LFIL", "NTFIL",
+    "LDIFF", "FKD", "LFIL", "NTFIL", "LSPONGE", "TSPONGE", "SPONGE_BASE",
 )
 PLOT_PARAMETERS = ("var_name", "out_step", "center", "min_max", "save")
 
@@ -71,6 +71,16 @@ def run(**kwargs):
     :param float NTFIL: Hours from the start during which the filter is
         applied, if ``LFIL`` is on; ``0`` (the default) filters the whole
         run.
+    :param bool LSPONGE: Switch on the sponge layer at the model top
+        (default ``False``). In the top levels it damps the deviations of
+        wind and temperature from their zonal mean, so waves that travel
+        upwards are absorbed instead of being reflected at the model top.
+    :param float TSPONGE: Damping time at the top model level in hours
+        (default ``3``), used if ``LSPONGE`` is on; smaller values damp more
+        strongly.
+    :param float SPONGE_BASE: Sigma level at which the sponge layer ends
+        (default ``0.2``, i.e. the top fifth of the atmosphere's mass); the
+        damping fades to zero towards it.
     :raises TypeError: for a parameter name not listed above.
     """
     _check_parameters(kwargs, RUN_PARAMETERS, "run")
@@ -98,17 +108,21 @@ def run(**kwargs):
 
     global_const.output_path = kwargs.get("OUT", global_const.output_path)
 
-    for name in ("LDIFF", "LFIL"):
+    for name in ("LDIFF", "LFIL", "LSPONGE"):
         value = kwargs.get(name, getattr(global_const, name))
         if not isinstance(value, bool):
             raise ValueError(f"{name} must be True or False, not {value!r}.")
         setattr(global_const, name, value)
-    for name, allow_zero in (("FKD", False), ("NTFIL", True)):
+    for name, allow_zero in (("FKD", False), ("NTFIL", True), ("TSPONGE", False)):
         value = kwargs.get(name, getattr(global_const, name))
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or (value == 0 and not allow_zero):
             kind = "a non-negative" if allow_zero else "a positive"
             raise ValueError(f"{name} must be {kind} number, not {value!r}.")
         setattr(global_const, name, float(value))
+    value = kwargs.get("SPONGE_BASE", global_const.SPONGE_BASE)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < 1:
+        raise ValueError(f"SPONGE_BASE must be a sigma level between 0 and 1, not {value!r}.")
+    global_const.SPONGE_BASE = float(value)
 
     driver.globagrim()
 

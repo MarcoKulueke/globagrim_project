@@ -25,6 +25,9 @@ class GLOBAL_CONST:
     LFIL = False  # switch for the Robert-Asselin time filter
     NTFIL = 0.0  # hours from the start during which the filter is applied, if LFIL (0: whole run)
     FILC = 0.05  # Robert-Asselin filter coefficient
+    LSPONGE = False  # switch for the sponge layer (damping) at the model top
+    TSPONGE = 3.0  # damping time at the top model level in hours, used if LSPONGE
+    SPONGE_BASE = 0.2  # sigma level where the sponge layer ends (no damping below)
     #
     output_path = os.path.join("output.nc")
     output_int = 0 # output intervall in hours

@@ -467,6 +467,77 @@ def horizontal_diffusion(NK, NJ, NL, diffu, diffv, difft, ua, va, ta, psa, PS0, 
                 )
 
 
+@njit(parallel=True, fastmath=True, cache=True)
+def sponge_layer(NK, NJ, NL, diffu, diffv, difft, ua, va, ta, psa, PS0, rate, add):
+    #
+    # sponge layer at the model top (only if LSPONGE is set): Rayleigh
+    # damping of the deviations of wind and temperature from their zonal
+    # mean (the mean around each circle of latitude),
+    #   d x / dt = -rate[l] * (x - zonal mean of x)
+    # so waves and eddies that reach the top levels are absorbed instead of
+    # being reflected back down, while a zonally uniform flow is left alone.
+    # rate[l] (1/s) is largest at the top level and falls to zero at the
+    # bottom of the sponge; it is 0 for all levels below.
+    #
+    # Like the diffusion it is computed from the previous time level, which
+    # keeps the damping stable with the leapfrog scheme. The result is added
+    # to the diffusion terms if add is set, otherwise it replaces them.
+    #
+    for k in prange(1, NK + 1):
+        for l in range(NL):
+            r = rate[l]
+            if r == 0.0:
+                if not add:
+                    for j in range(1, NJ + 1):
+                        diffu[j, k, l] = 0.0
+                        diffv[j, k, l] = 0.0
+                        difft[j, k, l] = 0.0
+                continue
+            # zonal means of the true fields
+            mu = 0.0
+            mv = 0.0
+            mt = 0.0
+            for j in range(1, NJ + 1):
+                p = psa[j, k] + PS0
+                mu += ua[j, k, l] / p
+                mv += va[j, k, l] / p
+                mt += ta[j, k, l] / p
+            mu /= NJ
+            mv /= NJ
+            mt /= NJ
+            for j in range(1, NJ + 1):
+                p = psa[j, k] + PS0
+                su = -r * (ua[j, k, l] - p * mu)
+                sv = -r * (va[j, k, l] - p * mv)
+                st = -r * (ta[j, k, l] - p * mt)
+                if add:
+                    diffu[j, k, l] += su
+                    diffv[j, k, l] += sv
+                    difft[j, k, l] += st
+                else:
+                    diffu[j, k, l] = su
+                    diffv[j, k, l] = sv
+                    difft[j, k, l] = st
+
+
+def sponge_rates(sigmah, TSPONGE, SPONGE_BASE):
+    """Damping rate (1/s) of the sponge layer for each model level.
+
+    The rate is 1 / TSPONGE (TSPONGE in hours) at the top model level and
+    falls off as the square of the distance to the sponge's base at
+    sigma = SPONGE_BASE, below which it is zero. The gradual increase
+    matters: a sudden jump in damping would itself reflect waves.
+    """
+    import numpy as np
+
+    sigmah = np.asarray(sigmah)
+    top = sigmah.min()
+    if top >= SPONGE_BASE:  # the sponge lies above the top model level
+        return np.zeros_like(sigmah)
+    s = np.clip((SPONGE_BASE - sigmah) / (SPONGE_BASE - top), 0.0, 1.0)
+    return s**2 / (TSPONGE * 3600.0)
+
+
 #############################################################
 
 def trend():
@@ -481,6 +552,9 @@ def trend():
         cs_half[1] = 0.0  # south pole
         cs_half[global_const.NK + 1] = 0.0  # north pole
         horizontal_diffusion(global_const.NK, global_const.NJ, global_const.NL, global_array.diffu, global_array.diffv, global_array.difft, global_array.ua, global_array.va, global_array.ta, global_array.psa, global_const.PS0, global_const.FKD, global_array.dx, global_int.dy, global_array.cs, cs_half)
+    if global_const.LSPONGE:
+        rate = sponge_rates(global_array.sigmah, global_const.TSPONGE, global_const.SPONGE_BASE)
+        sponge_layer(global_const.NK, global_const.NJ, global_const.NL, global_array.diffu, global_array.diffv, global_array.difft, global_array.ua, global_array.va, global_array.ta, global_array.psa, global_const.PS0, rate, global_const.LDIFF)
     true_wind_and_abs_ps(global_const.NK, global_const.NJ, global_array.psg, global_array.ps, global_const.PS0, global_array.uw, global_array.u, global_array.vw, global_array.v, global_array.tw, global_array.t)
     geopential(global_array.gp, global_const.NL, global_array.phis, global_const.RD, global_array.tw, global_array.alp)
     zonal_pressure_gradient_force(global_const.NK, global_const.NJ, global_array.apx, global_const.RD, global_array.tw, global_const.T0, global_array.ps, global_array.dx, global_array.psg, global_array.gp)
