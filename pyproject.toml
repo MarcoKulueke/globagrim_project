@@ -37,3 +37,6 @@ dev = [
 
 [tool.setuptools.packages.find]
 exclude = ["tests*"]
+
+[tool.setuptools.package-data]
+globagrim = ["data/*.nc"]

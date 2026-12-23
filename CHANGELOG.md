@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Experiment 7: flow over the Earth's real topography** - the balanced
+  westerly flow of experiment 6 with real mountains in its way. The elevation
+  data (2.5 degrees, from the NCEP-NCAR Reanalysis 1 of NOAA PSL) is part of
+  the package.
+- **More accurate pressure gradient force over mountains**: it is now computed
+  from the logarithm of the surface pressure, so that it cancels the terrain
+  slope exactly for a uniform temperature. Before, air at rest over the real
+  topography reached 98 m/s within 6 hours; now it stays at rest. Experiment 2
+  changes noticeably (surface pressure by up to 3 hPa after 24 hours on the
+  coarse grid), the experiments without mountains by less than 0.02 hPa.
+
 ## 1.1.0
 
 - **Fixed the vertical mass budget** - three index errors left over from the

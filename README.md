@@ -42,7 +42,7 @@ pip install git+https://github.com/MarcoKulueke/globagrim_project.git#egg=globag
 
 New to the model? [tutorial.ipynb](tutorial.ipynb) walks you through running
 it, plotting and analysing the output, choosing the grid and time step, and
-the six experiments. Open it with `uv run --extra dev jupyter lab tutorial.ipynb`
+the seven experiments. Open it with `uv run --extra dev jupyter lab tutorial.ipynb`
 (after `uv sync --extra dev`).
 
 ## Example Usage
@@ -79,6 +79,7 @@ writes its output to `OUT` as it integrates - a NetCDF file by default, or a
   - `4` - pressure pulse travelling around the globe (like the 2022 Hunga Tonga eruption)
   - `5` - the low pressure system of experiment 1 on a non-rotating Earth
   - `6` - balanced westerly flow (experiment 2 without the mountain; ideally nothing changes)
+  - `7` - westerly flow over the Earth's real topography (experiment 6 with mountains - see below)
 - `INT` Output interval in hours (`0`, the default, writes every time step; other values are rounded to a whole number of time steps)
 - `OUT` Output path, e.g. `"output.nc"` (NetCDF, the default) or `"output.zarr"` (Zarr)
 - `LDIFF` Switch on horizontal diffusion of wind and temperature (default `False`)
@@ -132,6 +133,37 @@ the model damps small-scale disturbances, so they can grow until the run breaks
 down. Experiment 3 is set up to show this - its random wind field breaks down
 within a few hours of model time (about 2 hours on the default grid, 6 on the
 coarse grid), whatever the time step.
+
+### Real topography
+
+Experiment 7 starts from the balanced westerly flow of experiment 6, but puts
+the Earth's real mountains in its way:
+
+```python
+model.run(NJ=72, NK=36, IEXP=7, TF=48, INT=3)
+model.plot(var_name="SE", center=(90, 30))    # the terrain the model sees
+```
+
+Without the wind, nothing would happen: the initial surface pressure falls
+with the elevation so that air at rest stays at rest. Everything you see is
+the flow being deflected by the terrain.
+
+The winds near steep mountains such as the Andes become unrealistically strong
+(up to about 90 m/s), because the model has no friction by default and its
+uniform temperature makes the air very stable. On the default grid, the run
+breaks down after about 3.5 days. For longer runs, switch on friction,
+diffusion and the sponge layer (see the next section): they calm the winds
+down, and the model then runs for at least five days:
+
+```python
+model.run(IEXP=7, TF=120, INT=6, LDIFF=True, LSPONGE=True, LFRIC=True)
+```
+
+The elevation data (`globagrim/data/topography.nc`) has a resolution of 2.5°,
+so grids finer than the default get smoother slopes, but no additional
+mountains. It is derived from the surface height of the NCEP-NCAR Reanalysis 1,
+provided by the NOAA Physical Sciences Laboratory, Boulder, Colorado, USA
+(<https://psl.noaa.gov>), with values below sea level set to 0.
 
 ### Diffusion, time filter, sponge layer and surface friction
 

@@ -223,8 +223,8 @@ def test_pressure_pulse_reaches_the_antipode(tmp_path):
 def test_unknown_experiment_is_rejected():
     import pytest
 
-    with pytest.raises(ValueError, match="no experiment IEXP=7"):
-        model.run(IEXP=7)
+    with pytest.raises(ValueError, match="no experiment IEXP=8"):
+        model.run(IEXP=8)
 
 
 def test_diffusion_laplacian_matches_analytic_result():
@@ -449,3 +449,50 @@ def test_vertical_terms_conserve_mass_in_each_column():
         assert np.abs(col).max() < 1e-6 * np.abs(x[inner]).max()
     import os
     os.remove("vt.nc")
+
+
+def test_topography_has_the_real_mountains(tmp_path):
+    import xarray as xr
+
+    for NJ in (72, 144):  # coarser than the data, and the same resolution
+        out = tmp_path / f"terrain{NJ}.nc"
+        model.run(NJ=NJ, NK=NJ // 2, IEXP=7, TF=0.0, OUT=str(out))
+        with xr.open_dataset(out) as ds:
+            def height(lat, lon):
+                return float(ds["SE"].sel(lat=lat, lon=lon, method="nearest"))
+
+            assert height(33, 88) > 4000  # Tibet
+            assert height(73, 320) > 2500  # Greenland
+            assert height(-85, 90) > 2000  # Antarctica
+            assert height(0, 200) < 30  # Pacific
+            assert float(ds["SE"].min()) >= 0
+            # the pressure at 5000 m is about half of that at sea level
+            assert 450 < float(ds["PSG"].min()) < 600
+
+
+def test_air_at_rest_over_mountains_stays_at_rest(tmp_path, monkeypatch):
+    # Regression test: the pressure gradient force and the terrain slope did
+    # not cancel, so air at rest reached 98 m/s within 6 hours.
+    import numpy as np
+    import xarray as xr
+
+    from globagrim import init
+
+    monkeypatch.setitem(init.EXPERIMENTS, 7, ("at rest", lambda: init.flow_over_topography(u0=0.0)))
+    out = tmp_path / "rest.nc"
+    model.run(NJ=72, NK=36, IEXP=7, TF=6, INT=6, DT="auto", OUT=str(out))
+    with xr.open_dataset(out) as ds:
+        assert float(ds["SE"].max()) > 4000
+        assert float(np.abs(ds["U"]).max()) < 1e-6
+        assert float(np.abs(ds["V"]).max()) < 1e-6
+
+
+def test_flow_over_topography_is_deflected_and_stable(tmp_path):
+    import numpy as np
+    import xarray as xr
+
+    out = tmp_path / "topography.nc"
+    model.run(NJ=72, NK=36, IEXP=7, TF=24, INT=24, DT="auto", OUT=str(out))
+    with xr.open_dataset(out) as ds:
+        assert float(np.abs(ds["V"].isel(time=0)).max()) == 0
+        assert float(np.abs(ds["V"].isel(time=-1)).max()) > 5
