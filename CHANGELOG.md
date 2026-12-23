@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 - **Experiment 7: flow over the Earth's real topography** - the balanced
   westerly flow of experiment 6 with real mountains in its way. The elevation
