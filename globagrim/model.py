@@ -54,7 +54,7 @@ def run(**kwargs):
         isolated mountain in North America, ``3`` random wind field (becomes
         unstable on purpose), ``4`` pressure pulse travelling around the
         globe, ``5`` the low of experiment 1 on a non-rotating Earth, ``6`` balanced
-        westerly flow.
+        westerly flow, ``7`` westerly flow over the Earth's real topography.
     :param float INT: Output interval in hours; ``0`` (the default) writes
         every time step. Intervals that are not a whole number of time steps
         are rounded to the nearest one.

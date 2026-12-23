@@ -1,4 +1,8 @@
+import os
+
 import numpy as np
+import xarray as xr
+
 from .variables import global_array, global_const
 
 
@@ -146,6 +150,67 @@ def balanced_flow():
             global_array.u[j, k, :] = psg * u0 * global_array.cs[k]
 
 
+def earth_topography():
+    """Elevation of the Earth's surface on the model grid, in metres.
+
+    Returns an array (NJ, NK) without the boundary rows. The data
+    (data/topography.nc) has a resolution of 2.5 degrees. Each model grid
+    cell gets the mean elevation over its area: a single value from its
+    centre could hit a peak or a valley by chance on coarse grids. Grids
+    finer than 2.5 degrees get a smooth interpolation, not more detail.
+    """
+    with xr.open_dataset(os.path.join(os.path.dirname(__file__), "data", "topography.nc")) as ds:
+        elevation = ds["elevation"].values.astype(float)  # (lat, lon)
+        lat = ds["lat"].values.astype(float)
+        lon = ds["lon"].values.astype(float)
+    # repeat the first meridian at 360 degrees, to interpolate across it
+    lon = np.append(lon, 360.0)
+    elevation = np.hstack([elevation, elevation[:, :1]])
+
+    NJ, NK = global_const.NJ, global_const.NK
+    dlam, dphi = 360.0 / NJ, 180.0 / NK
+    n = 2 * int(np.ceil(max(dlam, dphi) / 2.5))  # sample points per cell and direction
+    offsets = (np.arange(n) + 0.5) / n - 0.5
+    mean = np.zeros((NJ, NK))
+    for dx in offsets:
+        x = (global_array.flam_deg[1 : NJ + 1] + dx * dlam) % 360.0
+        i = np.clip(np.searchsorted(lon, x, side="right") - 1, 0, len(lon) - 2)
+        wx = ((x - lon[i]) / (lon[i + 1] - lon[i]))[:, None]
+        for dy in offsets:
+            y = global_array.phi_deg[1 : NK + 1] + dy * dphi
+            m = np.clip(np.searchsorted(lat, y, side="right") - 1, 0, len(lat) - 2)
+            wy = ((y - lat[m]) / (lat[m + 1] - lat[m]))[None, :]
+            # bilinear interpolation between the four surrounding data points
+            mean += (
+                (1 - wx) * (1 - wy) * elevation[np.ix_(m, i)].T
+                + wx * (1 - wy) * elevation[np.ix_(m, i + 1)].T
+                + (1 - wx) * wy * elevation[np.ix_(m + 1, i)].T
+                + wx * wy * elevation[np.ix_(m + 1, i + 1)].T
+            )
+    return mean / n**2
+
+
+# Case 7: Balanced westerly flow over the Earth's real topography
+def flow_over_topography(u0=20.0):
+    # The flow of case 6, but with mountains in its way. The air is thinner
+    # above high ground: with the uniform temperature T0, the surface
+    # pressure falls with the elevation as exp(-phis / (RD * T0)). So
+    # without wind (u0 = 0) nothing would happen, and everything that does
+    # happen comes from the wind being deflected by the terrain.
+    a = global_const.RE
+    RT = global_const.RD * global_const.T0
+    c = a / RT * (global_const.OM + u0 / (2.0 * a)) * u0
+    NJ, NK = global_const.NJ, global_const.NK
+    global_array.phis[1 : NJ + 1, 1 : NK + 1] = global_const.G * earth_topography()
+    for k in range(1, NK + 1):
+        for j in range(1, NJ + 1):
+            psg = global_const.PS0 * np.exp(
+                -c * global_array.sn[k] ** 2 - global_array.phis[j, k] / RT
+            )
+            global_array.ps[j, k] = psg - global_const.PS0
+            global_array.u[j, k, :] = psg * u0 * global_array.cs[k]
+
+
 #
 # initialize case according to selection
 #
@@ -156,6 +221,7 @@ EXPERIMENTS = {
     4: ("pressure pulse travelling around the globe (Hunga Tonga)", pressure_pulse),
     5: ("low pressure system on a non-rotating Earth (compare with 1)", low_pressure_system_no_rotation),
     6: ("balanced westerly flow (2 without the mountain)", balanced_flow),
+    7: ("westerly flow over the Earth's real topography (6 with mountains)", flow_over_topography),
 }
 
 

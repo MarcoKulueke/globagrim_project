@@ -1,3 +1,4 @@
+import numpy as np
 from .variables import global_const, global_int, global_array
 from numba import njit, prange # type: ignore
 
@@ -55,18 +56,27 @@ def geopential(gp, NL, phis, RD, tw, alp):
                 )
 
 @njit(parallel=True, fastmath=True, cache=True)
-def zonal_pressure_gradient_force(NK, NJ, apx, RD, tw, T0, ps, dx, psg, gp):
+def zonal_pressure_gradient_force(NK, NJ, apx, RD, tw, T0, dx, psg, gp):
     #
     # zonal pressure gradient force
+    #
+    # Over sloping ground this is the small difference of two large terms:
+    # the surface pressure falls uphill while the geopotential rises. Air at
+    # rest only stays at rest if they cancel. The pressure falls
+    # exponentially with height, so its gradient is computed from the
+    # logarithm, psg * d(ln psg)/dx: then the two terms cancel exactly for a
+    # uniform temperature, however steep the slope. With d(psg)/dx instead,
+    # the error drives strong artificial winds over high mountains.
     #
     NL = apx.shape[2]
     for j in prange(1, NJ + 1):
         for k in range(1, NK + 1):
+            dps = psg[j, k] * np.log(psg[j + 1, k] / psg[j - 1, k])
             for l in range(NL):
                 apx[j, k, l] = (
                     -RD
                     * (tw[j, k, l] + T0)
-                    * (ps[j + 1, k] - ps[j - 1, k])
+                    * dps
                     / dx[k]
                     / 2.0
                     - psg[j, k]
@@ -76,18 +86,19 @@ def zonal_pressure_gradient_force(NK, NJ, apx, RD, tw, T0, ps, dx, psg, gp):
                 )
 
 @njit(parallel=True, fastmath=True, cache=True)
-def meridional_pressure_gradient_force(NK, NJ, apy, RD, tw, T0, ps, dy, psg, gp):
+def meridional_pressure_gradient_force(NK, NJ, apy, RD, tw, T0, dy, psg, gp):
     #
-    # meridional pressure gradient force
+    # meridional pressure gradient force (see the zonal one)
     #
     NL = apy.shape[2]
     for j in prange(1, NJ + 1):
         for k in range(1, NK + 1):
+            dps = psg[j, k] * np.log(psg[j, k + 1] / psg[j, k - 1])
             for l in range(NL):
                 apy[j, k, l] = (
                     -RD
                     * (tw[j, k, l] + T0)
-                    * (ps[j, k + 1] - ps[j, k - 1])
+                    * dps
                     / dy
                     / 2.0
                     - psg[j, k]
@@ -285,23 +296,26 @@ def vert_speed_sigma(NL, dsdt, NJ, NK, sigma, psg, dm):
                 )
 
 @njit(parallel=True, fastmath=True, cache=True)
-def adiabatic_heating(NK, NJ, comp, FKAP, tw, T0, uw, ps, dx, vw, dy, alp, d, NL, dm, dsig):
+def adiabatic_heating(NK, NJ, comp, FKAP, tw, T0, uw, psg, dx, vw, dy, alp, d, NL, dm, dsig):
     #
     # calculation of adiabatic compression heat
     #
     for j in prange(1, NJ + 1):
         for k in range(1, NK + 1):
+            # surface pressure differences as in the pressure gradient force
+            dps_x = psg[j, k] * np.log(psg[j + 1, k] / psg[j - 1, k])
+            dps_y = psg[j, k] * np.log(psg[j, k + 1] / psg[j, k - 1])
             for l in range(NL):
                 comp[j, k, l] = (
                     FKAP
                     * (tw[j, k, l] + T0)
                     * (
                         uw[j, k, l]
-                        * (ps[j + 1, k] - ps[j - 1, k])
+                        * dps_x
                         / dx[k]
                         / 2.0
                         + vw[j, k, l]
-                        * (ps[j, k + 1] - ps[j, k - 1])
+                        * dps_y
                         / dy
                         / 2.0
                     )
@@ -581,8 +595,8 @@ def trend():
         surface_friction(global_const.NK, global_const.NJ, global_const.NL, global_array.diffu, global_array.diffv, global_array.ua, global_array.va, rate, global_const.LDIFF or global_const.LSPONGE)
     true_wind_and_abs_ps(global_const.NK, global_const.NJ, global_array.psg, global_array.ps, global_const.PS0, global_array.uw, global_array.u, global_array.vw, global_array.v, global_array.tw, global_array.t)
     geopential(global_array.gp, global_const.NL, global_array.phis, global_const.RD, global_array.tw, global_array.alp)
-    zonal_pressure_gradient_force(global_const.NK, global_const.NJ, global_array.apx, global_const.RD, global_array.tw, global_const.T0, global_array.ps, global_array.dx, global_array.psg, global_array.gp)
-    meridional_pressure_gradient_force(global_const.NK, global_const.NJ, global_array.apy, global_const.RD, global_array.tw, global_const.T0, global_array.ps, global_int.dy, global_array.psg, global_array.gp)
+    zonal_pressure_gradient_force(global_const.NK, global_const.NJ, global_array.apx, global_const.RD, global_array.tw, global_const.T0, global_array.dx, global_array.psg, global_array.gp)
+    meridional_pressure_gradient_force(global_const.NK, global_const.NJ, global_array.apy, global_const.RD, global_array.tw, global_const.T0, global_int.dy, global_array.psg, global_array.gp)
     corioles_and_centrifugal_force(global_const.NK, global_const.NJ, global_array.acx, global_array.f, global_array.uw, global_array.sn, global_array.cs, global_const.RE, global_array.v, global_array.acy, global_array.u)
     div_zonal_impulse(global_const.NK, global_const.NJ, global_array.du, global_array.u, global_array.uw, global_array.dx, global_array.v, global_array.cs, global_int.dy)
     div_meridional_impulse(global_const.NK, global_const.NJ, global_array.dv, global_array.u, global_array.vw, global_array.dx, global_array.v, global_array.cs, global_int.dy)
@@ -590,7 +604,7 @@ def trend():
     div_weighted_wind(global_const.NK, global_const.NJ, global_array.d, global_array.u, global_array.dx, global_array.v, global_array.cs, global_int.dy)
     sigma_flow(global_array.dm, global_array.d, global_int.dsig, global_const.NL)
     vert_speed_sigma(global_const.NL, global_array.dsdt, global_const.NJ, global_const.NK, global_array.sigma, global_array.psg, global_array.dm)
-    adiabatic_heating(global_const.NK, global_const.NJ, global_array.comp, global_const.FKAP, global_array.tw, global_const.T0, global_array.uw, global_array.ps, global_array.dx, global_array.vw, global_int.dy, global_array.alp, global_array.d, global_const.NL, global_array.dm, global_int.dsig)
+    adiabatic_heating(global_const.NK, global_const.NJ, global_array.comp, global_const.FKAP, global_array.tw, global_const.T0, global_array.uw, global_array.psg, global_array.dx, global_array.vw, global_int.dy, global_array.alp, global_array.d, global_const.NL, global_array.dm, global_int.dsig)
     div_vert_advection(global_const.NL, global_array.vdivu, global_const.NJ, global_const.NK, global_array.dsdt, global_array.u, global_array.vdivv, global_array.v, global_array.vdivt, global_array.t, global_int.dsig)
     summarize_trends(global_const.NK, global_const.NJ, global_array.ut, global_array.acx, global_array.apx, global_array.du, global_array.vdivu, global_array.diffu, global_array.vt, global_array.acy, global_array.apy, global_array.dv, global_array.vdivv, global_array.diffv, global_array.tt, global_array.dvt, global_array.comp, global_array.vdivt, global_array.difft, global_array.pst, global_array.dm, global_const.NL)
 

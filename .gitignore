@@ -1,4 +1,6 @@
 *.nc
+# the elevation data is part of the package
+!globagrim/data/topography.nc
 *.zarr
 __pycache__
 .ipynb_checkpoints
